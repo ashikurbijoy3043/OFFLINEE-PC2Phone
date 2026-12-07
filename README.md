@@ -128,14 +128,17 @@ Make sure your **PC and Phone are on the same Wi-Fi network**.
 
 ## iOS Support *(Under Development)*
 
-The **iPhone / iPad (iOS)** tab is included as an early preview and is currently **under development** (not yet tested on physical iPhone hardware).
+The **iPhone / iPad (iOS)** tab is included as an early preview and is currently **under development**.
 
-- **Already Built in Code:**
+- **Verified on Real Hardware (`iPhone 16 Pro Max · iOS 27.2.1`):**
   - Apple USB (`usbmuxd`) device detection & live device list *(requires Apple Devices / iTunes installed on Windows)*
   - Device info reader (`lockdownd`) with iPhone/iPad marketing model mapping, iOS version, build & CPU architecture
-  - Touch & swipe action bridge scaffold for future keymapping
+  - USB Touch Bridge status check (`Test Touch Bridge`) & W3C touch/swipe payload builder
+- **How to Test iOS Touch Bridge:**
+  1. Install **Apple Devices** or **iTunes** on Windows, connect your iPhone over USB, and tap **Trust**.
+  2. On iPhone: enable **Settings → Privacy & Security → Developer Mode**.
+  3. Launch **WebDriverAgent (WDA)** on the iPhone and click **Test Touch Bridge** in OFFLINEE.
 - **Coming Next:**
-  - Physical iPhone hardware testing & calibration
   - Low-latency AirPlay / USB screen mirror receiver
   - Full mouse & keyboard keymapping parity with Android
 

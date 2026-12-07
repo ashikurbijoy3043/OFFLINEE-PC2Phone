@@ -442,11 +442,19 @@ pub fn parse_list_devices_plist(xml: &str) -> Vec<IosDevice> {
     out
 }
 
+pub fn wda_setup_steps() -> [&'static str; 3] {
+    [
+        "1. On iPhone: Settings -> Privacy & Security -> Developer Mode (ON).",
+        "2. Install & launch WebDriverAgent (WDA) runner on the iPhone.",
+        "3. Keep iPhone connected via USB and click 'Test Touch Bridge' above.",
+    ]
+}
+
 pub fn roadmap_items() -> [(&'static str, &'static str); 4] {
     [
-        ("USB Device Detection", "Ready · Pending iPhone hardware test"),
-        ("iPhone Model & iOS Details", "Ready · Name, Model, iOS version, CPU"),
-        ("Touch & Swipe Control Bridge", "Ready · Pending iPhone hardware test"),
+        ("USB Device Detection", "Verified on iPhone 16 Pro Max"),
+        ("iPhone Model & iOS Details", "Verified on iOS 27.2.1 (arm64e)"),
+        ("Touch & Swipe Control Bridge", "Ready · Requires WDA on iPhone"),
         ("Low-Latency Screen Mirror", "Under Development"),
     ]
 }

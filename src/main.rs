@@ -846,8 +846,14 @@ impl eframe::App for OfflineApp {
 
                         ui.label(egui::RichText::new("4. Playing & Controls").strong().color(YELLOW));
                         ui.label("• F1 / F8: Lock or Unlock mouse  |  Hold X: Temp unlock  |  Alt+F: Fullscreen.");
+                        ui.label("• Hotkeys: Ctrl+Alt+S (Screenshot)  |  Ctrl+Alt+R (Record MP4).");
                         ui.label("• Drag & Drop: Drop any .apk onto Offline to install, or any file to send to Download/.");
                         ui.label("• 0 FPS Drop: Use Settings -> Low-End Smooth or Competitive (1024), or 'Play on the phone' mode.");
+                        ui.add_space(6.0);
+
+                        ui.label(egui::RichText::new("5. iPhone / iOS (Under Development)").strong().color(YELLOW));
+                        ui.label("• Install Apple Devices / iTunes on Windows, plug in iPhone over USB & tap Trust.");
+                        ui.label("• For Touch Bridge: Enable Developer Mode on iPhone, run WebDriverAgent, then click Test Touch Bridge.");
                         ui.add_space(8.0);
 
                         ui.horizontal(|ui| {
@@ -1264,6 +1270,20 @@ impl eframe::App for OfflineApp {
                                         ui.selectable_value(&mut self.ios_mode, ios::IosConnectionMode::AirPlay, "AirPlay");
                                         ui.selectable_value(&mut self.ios_mode, ios::IosConnectionMode::BleHid, "BLE HID");
                                     });
+                                });
+
+                            ui.add_space(8.0);
+                            egui::Frame::none()
+                                .fill(CARD_HOVER)
+                                .stroke(egui::Stroke::new(1.0_f32, BORDER))
+                                .rounding(8.0)
+                                .inner_margin(10.0)
+                                .show(ui, |ui| {
+                                    ui.label(egui::RichText::new("iOS TOUCH BRIDGE SETUP (WDA)").size(10.5).strong().color(CYAN));
+                                    ui.add_space(3.0);
+                                    for step in ios::wda_setup_steps() {
+                                        ui.label(egui::RichText::new(step).size(11.0).color(MUTED));
+                                    }
                                 });
 
                             ui.add_space(8.0);
