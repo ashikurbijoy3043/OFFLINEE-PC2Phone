@@ -1,34 +1,42 @@
-# OFFLINEE — PC2Phone Keymapper
+<div align="center">
 
-**Native Windows PC-to-Phone USB & Wi-Fi Gaming Controller** — built in Rust for ultra-low latency, smooth FPS, and emulator-style mouse & keyboard control on your real Android device (no heavy emulator required).
+# OFFLINEE — PC2Phone
 
-> **Need help or found an issue?** Join our Discord server: **https://discord.gg/EQp2N3nRam**
+**Native Windows PC-to-Phone USB & Wi-Fi Gaming Controller**  
+Play mobile games on your real Android device using PC mouse & keyboard — zero heavy emulators, ultra-low latency, single portable `.exe`.
+
+[![Release](https://img.shields.io/github/v/release/ashikurbijoy3043/OFFLINEE-PC2Phone?style=for-the-badge&color=ffd400&labelColor=151a21)](https://github.com/ashikurbijoy3043/OFFLINEE-PC2Phone/releases/latest)
+[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078d4?style=for-the-badge&labelColor=151a21)](#download--quick-start)
+[![License](https://img.shields.io/github/license/ashikurbijoy3043/OFFLINEE-PC2Phone?style=for-the-badge&color=3ddc84&labelColor=151a21)](LICENSE)
+[![Discord](https://img.shields.io/badge/Discord-Join%20Support-5865F2?style=for-the-badge&logo=discord&logoColor=white&labelColor=151a21)](https://discord.gg/EQp2N3nRam)
+
+</div>
 
 ---
 
-## Download & Run (No Setup Needed)
+## Download & Quick Start
 
-1. Go to [**Releases**](https://github.com/ashikurbijoy3043/OFFLINEE-PC2Phone/releases) and download **`offline.exe`**.
-2. Run **`offline.exe`** directly — all required runtime components are embedded inside the single executable.
-3. Enable **USB Debugging** on your Android phone/tablet and connect via USB (or pair over Wi-Fi).
+1. Download **`offline.exe`** from the [**Latest Release**](https://github.com/ashikurbijoy3043/OFFLINEE-PC2Phone/releases/latest).
+2. Double-click **`offline.exe`** — no installer, no extra folders, everything is embedded inside.
+3. Turn on **USB Debugging** on your Android phone/tablet and connect via USB (or pair over Wi-Fi).
 4. Click **Start Playing**, focus the game window, and press **`F1`** to lock your mouse and play.
 
+> **Need help, presets, or found a bug?** Join our Discord: **https://discord.gg/EQp2N3nRam**
+
 ---
 
-## Key Features
+## Features
 
-- **Single Portable `.exe`:** Zero external dependencies or installation folders required.
-- **Ultra-Low-Latency Input:** Native Windows Raw Input (`WM_INPUT`) + lock-free keyboard/mouse hooks + `TCP_NODELAY` multi-touch injection.
-- **Smooth 0-FPS-Drop Presets:** One-click **Competitive (1024 · 60fps)**, **Low-End Smooth (1280 · 60fps)**, **Balanced**, and **Ultra HD** modes, plus **Play on Phone** mode for 0ms native screen delay.
-- **24" Monitor 16:9 Fullscreen Fit:** Play edge-to-edge on 16:9 monitors (`1080p` / `720p Fast`) with automatic screen resolution reset on exit (`Alt+F` toggles fullscreen).
-- **Pro Gaming Controls:**
-  - Multi-game profiles (**Free Fire**, **PUBG / BGMI**, **CODM**, **Custom**)
-  - Visual Keymap Editor (**Edit on live game**) + **BlueStacks `.cfg` Import**
-  - Independent **Aim X**, **Aim Y**, **Fire Drag Y**, **Mouse Accel**, and smart **Anti-Jitter**
-  - Mouse Side Buttons (**M4 / M5**), Scroll Wheel (**W↑ / W↓**), and **1-Click Macros** (e.g., Sit-Up Gloo)
-  - Custom Native Win32 **Crosshair** (Cross / Dot / Circle, color & size) and transparent **Key HUD**
-- **Wireless ADB & Phone Controls:** USB-to-Wi-Fi switch, Android 11+ Wireless Pairing, mDNS scan, Back / Home / Volume / Wake, and 1-Click Cache Boost.
-- **iPhone / iPad (iOS) — *Under Development*:** Built-in Apple USB detection, device model details, and touch bridge scaffold (pending physical iOS hardware testing).
+| Category | What's Included |
+|---|---|
+| **Zero-Lag Input** | Native Windows Raw Input (`WM_INPUT`), lock-free keyboard/mouse hooks, `TCP_NODELAY` multi-touch injection |
+| **Display & FPS** | **Competitive (1024 · 60fps)**, **Low-End Smooth**, **Balanced**, **Ultra HD**, **Play on Phone** (0ms native screen) |
+| **24" Monitor Fit** | **16:9 Fullscreen Fit** (`1080p` / `720p Fast`) with automatic phone screen reset on exit + `Alt+F` fullscreen |
+| **Pro Aim & Controls** | Independent **Aim X / Aim Y / Fire Drag Y**, **Mouse Accel**, smart **Anti-Jitter**, **M4 / M5** & **Scroll Wheel**, **1-Click Macros** |
+| **Profiles & Editor** | Built-in **Free Fire**, **PUBG / BGMI**, **CODM**, **Custom** profiles + live visual editor + **BlueStacks `.cfg` import** |
+| **Overlays** | Native Win32 zero-overhead **Crosshair** (Cross / Dot / Circle, color & size) + transparent **Key HUD** |
+| **Device Controls** | Wireless ADB (USB → Wi-Fi, Android 11+ Pairing, mDNS scan), Back / Home / Volume / Wake, Cache Boost, Detailed Device Info |
+| **iOS (Beta)** | **iPhone / iPad (iOS)** tab *(Under Development)* — USB detection, model details & touch bridge scaffold |
 
 ---
 
@@ -36,36 +44,30 @@
 
 | Shortcut | Action |
 |---|---|
-| **`F1`** or **`F8`** | Lock / Unlock mouse & toggle key mapping |
+| **`F1`** / **`F8`** | Lock / Unlock mouse & toggle key mapping |
 | **`Hold X`** | Temporarily suspend mouse lock (loot / open menus) |
 | **`Alt + F`** | Toggle Fullscreen on the game window |
 | **`WASD`** | Virtual joystick movement |
-| **`LMB` / `RMB`** | Fire / Scope (configurable Hold or Tap) |
+| **`LMB` / `RMB`** | Fire / Scope (Hold or Tap mode) |
 
 ---
 
 ## Building from Source (Windows)
 
-### Prerequisites
-- [Rust toolchain](https://rustup.rs/) (`stable-x86_64-pc-windows-msvc`)
-- Place the Windows `scrcpy` v5.0.1 runtime files inside `vendor/scrcpy-win64-v5.0.1/`
-
-### Build
 ```powershell
+# 1. Install Rust (stable-x86_64-pc-windows-msvc)
+# 2. Place scrcpy v5.0.1 Windows runtime files in vendor/scrcpy-win64-v5.0.1/
 cargo test
 cargo build --release
 ```
-The standalone executable is generated at `target/release/offline.exe`.
+
+Output binary: `target/release/offline.exe`.
 
 ---
 
-## Support & Community
+## Support & License
 
-If you run into any issue, bug, or want to suggest a feature, join our Discord:
-- **Discord:** https://discord.gg/EQp2N3nRam
-
----
-
-## License
-
-This project is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for details.
+- **Discord Community & Help:** https://discord.gg/EQp2N3nRam
+- **Issues & Feature Requests:** [GitHub Issues](https://github.com/ashikurbijoy3043/OFFLINEE-PC2Phone/issues)
+- **Changelog:** [CHANGELOG.md](CHANGELOG.md)
+- **License:** [MIT License](LICENSE)
