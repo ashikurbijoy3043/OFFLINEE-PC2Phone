@@ -449,6 +449,125 @@ pub fn capture_screenshot(serial: &str) -> String {
     }
 }
 
+pub fn install_apk(serial: &str, path: &std::path::Path) -> String {
+    let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+    let p_str = path.to_string_lossy().to_string();
+    match run_adb(&["-s", serial, "install", "-r", &p_str]) {
+        Ok(out) if out.contains("Success") => format!("Installed {name}"),
+        Ok(out) => format!("Install failed: {}", out.lines().next().unwrap_or("error")),
+        Err(e) => format!("Install error: {e}"),
+    }
+}
+
+pub fn push_file_to_phone(serial: &str, path: &std::path::Path) -> String {
+    let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+    let p_str = path.to_string_lossy().to_string();
+    match run_adb(&["-s", serial, "push", &p_str, "/sdcard/Download/"]) {
+        Ok(out) if !out.to_lowercase().contains("error") => format!("Sent {name} -> Download/"),
+        Ok(out) => format!("Transfer failed: {}", out.lines().next().unwrap_or("error")),
+        Err(e) => format!("Transfer error: {e}"),
+    }
+}
+
+pub fn start_recording(
+    serial: &str,
+    max_size: u32,
+    max_fps: u32,
+    bitrate: &str,
+    audio: bool,
+) -> std::io::Result<(Child, PathBuf)> {
+    let vids = std::env::var("USERPROFILE")
+        .map(|u| PathBuf::from(u).join("Videos").join("Offline"))
+        .unwrap_or_else(|_| PathBuf::from("."));
+    let _ = std::fs::create_dir_all(&vids);
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let dest = vids.join(format!("rec_{ts}.mp4"));
+    let dest_s = dest.to_string_lossy().to_string();
+    let fps_s = max_fps.to_string();
+    let size_s = max_size.to_string();
+
+    let exe = find_scrcpy();
+    let mut args = vec![
+        "-s", serial,
+        "--no-playback",
+        "--no-control",
+        "--max-fps", &fps_s,
+        "--record", &dest_s,
+    ];
+    if max_size > 0 {
+        args.extend(["--max-size", &size_s]);
+    }
+    if !bitrate.is_empty() {
+        args.extend(["--video-bit-rate", bitrate]);
+    }
+    if !audio {
+        args.push("--no-audio");
+    }
+    let child = Command::new(&exe)
+        .args(&args)
+        .current_dir(exe.parent().unwrap_or(&PathBuf::from(".")))
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()?;
+    Ok((child, dest))
+}
+
+pub fn stop_recording(mut child: Child) {
+    let pid = child.id().to_string();
+    // Graceful close so MP4 container finalizes cleanly
+    let _ = Command::new("taskkill")
+        .args(["/PID", &pid])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output();
+    for _ in 0..15 {
+        if let Ok(Some(_)) = child.try_wait() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let _ = child.kill();
+}
+
+pub fn check_latest_release(current_tag: &str) -> Option<String> {
+    let out = Command::new("curl.exe")
+        .args([
+            "-sL",
+            "--max-time",
+            "4",
+            "-H",
+            "User-Agent: OFFLINEE-PC2Phone",
+            "https://api.github.com/repos/ashikurbijoy3043/OFFLINEE-PC2Phone/releases/latest",
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    let txt = String::from_utf8_lossy(&out.stdout);
+    let key = "\"tag_name\"";
+    let idx = txt.find(key)?;
+    let rest = &txt[idx + key.len()..];
+    let colon = rest.find(':')?;
+    let after = rest[colon + 1..].trim_start();
+    let body = after.strip_prefix('"')?;
+    let end = body.find('"')?;
+    let tag = body[..end].trim().to_string();
+    if !tag.is_empty() && tag != current_tag {
+        Some(tag)
+    } else {
+        None
+    }
+}
+
+pub fn open_url(url: &str) {
+    let _ = Command::new("cmd")
+        .args(["/C", "start", "", url])
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn();
+}
+
 pub fn list_video_encoders(serial: &str) -> Vec<String> {
     let exe = find_scrcpy();
     let out = Command::new(&exe)

@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.1.0] - 2026-12-07
+
+### Added
+- **Auto-Update Checker:** Background check for new GitHub releases with a one-click update button in the header.
+- **1-Click Gameplay MP4 Recorder (`● Rec` / `■ Stop`):** Records smooth MP4 gameplay directly to `Videos/Offline/` with zero phone lag.
+- **Drag-and-Drop APK Installer & File Transfer:** Drop any `.apk` onto Offline to install automatically, or drop any file to send to `/sdcard/Download/`.
+- **Profile Export & Import (`.json`):** Share and load custom game keymaps in one click.
+- **Custom Macro Builder:** Add and remove 1-click combo macros directly inside Settings.
+- **Phone Screenshot (`Shot`) & Live Battery Temperature (`°C`):** Instant PNG capture to `Pictures/Offline/` and live thermal monitoring.
+- **UI Polish:** Sharper text contrast, cyan/green hardware accents, crisp `● Session Running` status button, and clear `Read-Only Mirror` label.
+
 ## [1.0.0] - 2026-12-07
 
 ### Added

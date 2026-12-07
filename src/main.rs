@@ -10,17 +10,18 @@ mod logger;
 mod overlay;
 
 use adb::{
-    apply_scrcpy_icon, boost_android_game, capture_screenshot, collect_info, connect_wifi,
-    devices, disconnect_wifi, find_scrcpy_client_rect, launch_scrcpy, list_video_encoders,
-    mdns_scan, pair_wifi, reset_display_size, send_keyevent, set_animation_boost,
-    set_display_aspect_16_9, usb_to_wifi, AdbDevice, DeviceInfo,
+    apply_scrcpy_icon, boost_android_game, capture_screenshot, check_latest_release, collect_info,
+    connect_wifi, devices, disconnect_wifi, find_scrcpy_client_rect, install_apk, launch_scrcpy,
+    list_video_encoders, mdns_scan, open_url, pair_wifi, push_file_to_phone, reset_display_size,
+    send_keyevent, set_animation_boost, set_display_aspect_16_9, start_recording, stop_recording,
+    usb_to_wifi, AdbDevice, DeviceInfo,
 };
 use eframe::egui;
 use hooks::HookController;
 use injector::TouchInjector;
 use keymap::{
     default_profile_for, import_bluestacks_cfg, load_profile, save_profile, ButtonBind,
-    KeymapProfile, PROFILE_NAMES,
+    KeymapProfile, MacroBind, MacroStep, PROFILE_NAMES,
 };
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -30,6 +31,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+const APP_TAG: &str = "v1.1.0";
 const BG: egui::Color32 = egui::Color32::from_rgb(13, 16, 20);        // #0d1014
 const CARD: egui::Color32 = egui::Color32::from_rgb(21, 26, 33);      // #151a21
 const CARD_HOVER: egui::Color32 = egui::Color32::from_rgb(26, 32, 42);// #1a202a
@@ -308,9 +310,12 @@ struct OfflineApp {
     hook_ctrl: Option<HookController>,
     overlay: overlay::OverlayController,
     scrcpy_proc: Option<Child>,
+    rec_proc: Option<(Child, PathBuf)>,
     applied_16_9_serial: Option<String>,
     icon_ticks: u8,
     status_msg: String,
+    update_tag: Option<String>,
+    async_update: Arc<Mutex<Option<String>>>,
 
     async_devices: Arc<Mutex<Option<Vec<AdbDevice>>>>,
     devices_busy: Arc<AtomicBool>,
@@ -328,6 +333,13 @@ impl OfflineApp {
         let _ = bundle::ensure_runtime();
         let cfg = load_settings();
         let profile = load_profile(&cfg.active_profile);
+        let async_update = Arc::new(Mutex::new(None));
+        let upd_c = async_update.clone();
+        std::thread::spawn(move || {
+            if let Some(tag) = check_latest_release(APP_TAG) {
+                *upd_c.lock().unwrap() = Some(tag);
+            }
+        });
         Self {
             platform_ios: false,
             ios_mode: ios::IosConnectionMode::UsbMirror,
@@ -359,9 +371,12 @@ impl OfflineApp {
             hook_ctrl: None,
             overlay: overlay::OverlayController::new(),
             scrcpy_proc: None,
+            rec_proc: None,
             applied_16_9_serial: None,
             icon_ticks: 0,
             status_msg: "Ready".into(),
+            update_tag: None,
+            async_update,
             async_devices: Arc::new(Mutex::new(None)),
             devices_busy: Arc::new(AtomicBool::new(false)),
             async_info: Arc::new(Mutex::new(None)),
@@ -374,6 +389,9 @@ impl OfflineApp {
     }
 
     fn poll_devices(&mut self) {
+        if let Some(tag) = self.async_update.lock().unwrap().take() {
+            self.update_tag = Some(tag);
+        }
         if let Some((st, devs)) = self.async_ios_scan.lock().unwrap().take() {
             self.ios_usbmux = st;
             self.ios_devices = devs;
@@ -687,10 +705,52 @@ impl eframe::App for OfflineApp {
                         if ui.button("⚙ Settings").clicked() {
                             self.show_settings = !self.show_settings;
                         }
+                        if let Some(ref tag) = self.update_tag {
+                            let ubtn = egui::Button::new(
+                                egui::RichText::new(format!("⬆ Update {tag}")).strong().size(11.5).color(BG),
+                            )
+                            .fill(YELLOW)
+                            .rounding(6.0);
+                            if ui.add(ubtn).clicked() {
+                                open_url("https://github.com/ashikurbijoy3043/OFFLINEE-PC2Phone/releases/latest");
+                            }
+                        }
                         ui.label(egui::RichText::new(&self.status_msg).color(MUTED).size(12.0));
                     });
                 });
             });
+
+        // Handle Drag-and-Drop APK install / file transfer to Android phone
+        let dropped = ctx.input(|i| i.raw.dropped_files.clone());
+        if !dropped.is_empty() {
+            if let Some(ref ser) = self.selected_serial {
+                for f in dropped {
+                    if let Some(path) = f.path {
+                        let s = ser.clone();
+                        let out = self.async_boost.clone();
+                        let is_apk = path
+                            .extension()
+                            .and_then(|e| e.to_str())
+                            .is_some_and(|e| e.eq_ignore_ascii_case("apk"));
+                        self.status_msg = if is_apk {
+                            format!("Installing {}...", path.file_name().unwrap_or_default().to_string_lossy())
+                        } else {
+                            format!("Sending {}...", path.file_name().unwrap_or_default().to_string_lossy())
+                        };
+                        std::thread::spawn(move || {
+                            let msg = if is_apk {
+                                install_apk(&s, &path)
+                            } else {
+                                push_file_to_phone(&s, &path)
+                            };
+                            *out.lock().unwrap() = Some(msg);
+                        });
+                    }
+                }
+            } else {
+                self.status_msg = "Connect a phone first to install/send files".into();
+            }
+        }
 
         if self.show_settings {
             egui::Window::new("Offline — Settings").open(&mut self.show_settings).show(ctx, |ui| {
@@ -860,27 +920,51 @@ impl eframe::App for OfflineApp {
                     }
                 });
                 changed |= ui.add(egui::Slider::new(&mut self.cfg.crosshair_size, 6..=20).text("Size")).changed();
-                if !self.profile.macros.is_empty() {
-                    ui.separator();
+                ui.separator();
+                ui.horizontal(|ui| {
                     ui.label(egui::RichText::new("1-Click Macros").strong().color(YELLOW));
-                    let mut m_changed = false;
-                    for m in &mut self.profile.macros {
-                        ui.horizontal(|ui| {
-                            m_changed |= ui.checkbox(&mut m.enabled, &m.name).changed();
-                            ui.label("Key:");
-                            for (lbl, k) in [("Q", "q"), ("E", "e"), ("M4", "mouse4"), ("M5", "mouse5"), ("W↑", "wheelup")] {
-                                if ui.selectable_label(m.key == k, lbl).clicked() {
-                                    m.key = k.into();
-                                    m_changed = true;
-                                }
-                            }
+                    if ui.small_button("+ Add Macro").clicked() {
+                        let idx = self.profile.macros.len() + 1;
+                        self.profile.macros.push(MacroBind {
+                            key: "e".into(),
+                            name: format!("Combo {idx}"),
+                            enabled: true,
+                            steps: vec![
+                                MacroStep { x: 0.85, y: 0.88, delay_ms: 25 },
+                                MacroStep { x: 0.82, y: 0.74, delay_ms: 25 },
+                            ],
                         });
-                    }
-                    if m_changed {
                         save_profile(&self.profile);
                         if let Some(ref ctrl) = self.hook_ctrl {
                             ctrl.update_profile(self.profile.clone());
                         }
+                    }
+                });
+                let mut m_changed = false;
+                let mut remove_idx: Option<usize> = None;
+                for (i, m) in self.profile.macros.iter_mut().enumerate() {
+                    ui.horizontal(|ui| {
+                        m_changed |= ui.checkbox(&mut m.enabled, &m.name).changed();
+                        ui.label("Key:");
+                        for (lbl, k) in [("Q", "q"), ("E", "e"), ("M4", "mouse4"), ("M5", "mouse5"), ("W↑", "wheelup")] {
+                            if ui.selectable_label(m.key == k, lbl).clicked() {
+                                m.key = k.into();
+                                m_changed = true;
+                            }
+                        }
+                        if ui.small_button("✕").clicked() {
+                            remove_idx = Some(i);
+                        }
+                    });
+                }
+                if let Some(idx) = remove_idx {
+                    self.profile.macros.remove(idx);
+                    m_changed = true;
+                }
+                if m_changed {
+                    save_profile(&self.profile);
+                    if let Some(ref ctrl) = self.hook_ctrl {
+                        ctrl.update_profile(self.profile.clone());
                     }
                 }
                 if changed {
@@ -1168,6 +1252,32 @@ impl eframe::App for OfflineApp {
                                             *out.lock().unwrap() = Some(capture_screenshot(&ser_c));
                                         });
                                     }
+                                    let is_rec = self.rec_proc.is_some();
+                                    let rec_btn = egui::Button::new(
+                                        egui::RichText::new(if is_rec { "■ Stop" } else { "● Rec" })
+                                            .strong()
+                                            .color(if is_rec { BG } else { egui::Color32::from_rgb(255, 95, 95) }),
+                                    )
+                                    .fill(if is_rec { egui::Color32::from_rgb(255, 95, 95) } else { CARD_HOVER });
+                                    if ui.add(rec_btn).clicked() {
+                                        if let Some((child, dest)) = self.rec_proc.take() {
+                                            let out = self.async_boost.clone();
+                                            let fname = dest.file_name().unwrap_or_default().to_string_lossy().to_string();
+                                            self.status_msg = "Saving recording...".into();
+                                            std::thread::spawn(move || {
+                                                stop_recording(child);
+                                                *out.lock().unwrap() = Some(format!("Saved Videos/Offline/{fname}"));
+                                            });
+                                        } else {
+                                            match start_recording(&s, self.cfg.max_size, self.cfg.max_fps, &self.cfg.bitrate, self.cfg.audio) {
+                                                Ok((c, dest)) => {
+                                                    self.rec_proc = Some((c, dest));
+                                                    self.status_msg = "Recording MP4...".into();
+                                                }
+                                                Err(e) => self.status_msg = format!("Record error: {e}"),
+                                            }
+                                        }
+                                    }
                                     let boost_btn = egui::Button::new(egui::RichText::new("⚡ Boost").strong().color(BG)).fill(GREEN);
                                     if ui.add(boost_btn).clicked() {
                                         let ser_c = s.clone();
@@ -1321,6 +1431,38 @@ impl eframe::App for OfflineApp {
                                         }
                                     }
                                 }
+                                if ui.button("Export .json").clicked() {
+                                    if let Some(path) = rfd::FileDialog::new()
+                                        .set_file_name(format!("{}.json", self.profile.name))
+                                        .add_filter("Offline Profile", &["json"])
+                                        .save_file()
+                                    {
+                                        if let Ok(txt) = serde_json::to_string_pretty(&self.profile) {
+                                            if fs::write(&path, txt).is_ok() {
+                                                self.status_msg = format!("Exported {}", self.profile.name);
+                                            }
+                                        }
+                                    }
+                                }
+                                if ui.button("Import .json").clicked() {
+                                    if let Some(path) = rfd::FileDialog::new()
+                                        .add_filter("Offline Profile", &["json"])
+                                        .pick_file()
+                                    {
+                                        if let Ok(txt) = fs::read_to_string(&path) {
+                                            if let Ok(p) = serde_json::from_str::<KeymapProfile>(&txt) {
+                                                self.profile = p;
+                                                save_profile(&self.profile);
+                                                if let Some(ref ctrl) = self.hook_ctrl {
+                                                    ctrl.update_profile(self.profile.clone());
+                                                }
+                                                self.status_msg = format!("Loaded {}", self.profile.name);
+                                            } else {
+                                                self.status_msg = "Invalid profile JSON".into();
+                                            }
+                                        }
+                                    }
+                                }
                             });
                         });
 
@@ -1400,6 +1542,9 @@ impl eframe::App for OfflineApp {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         if let Some(ctrl) = self.hook_ctrl.take() {
             ctrl.stop();
+        }
+        if let Some((child, _)) = self.rec_proc.take() {
+            stop_recording(child);
         }
         if let Some(ser) = self.applied_16_9_serial.take() {
             reset_display_size(&ser);
