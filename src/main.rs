@@ -8,14 +8,15 @@ mod ios;
 mod keymap;
 mod logger;
 mod overlay;
+mod tray;
 
 use adb::{
     apply_scrcpy_icon, boost_android_game, capture_screenshot, check_latest_release, collect_info,
     connect_wifi, devices, disconnect_wifi, find_scrcpy_client_rect, install_apk, launch_scrcpy,
     list_video_encoders, make_window_translucent, mdns_scan, open_url, pair_wifi,
-    push_file_to_phone, reset_display_size, send_keyevent, send_main_window_behind_game,
-    set_animation_boost, set_display_aspect_16_9, start_recording, stop_recording, usb_to_wifi,
-    AdbDevice, DeviceInfo,
+    push_file_to_phone, qr_pair_step, reset_display_size, send_keyevent,
+    send_main_window_behind_game, set_animation_boost, set_display_aspect_16_9, start_recording,
+    stop_recording, usb_to_wifi, AdbDevice, DeviceInfo,
 };
 use eframe::egui;
 use hooks::HookController;
@@ -32,7 +33,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-const APP_TAG: &str = "v1.1.0";
+const APP_TAG: &str = "v1.2.0";
 const BG: egui::Color32 = egui::Color32::from_rgb(13, 16, 20);        // #0d1014
 const CARD: egui::Color32 = egui::Color32::from_rgb(21, 26, 33);      // #151a21
 const CARD_HOVER: egui::Color32 = egui::Color32::from_rgb(26, 32, 42);// #1a202a
@@ -75,6 +76,10 @@ struct AppSettings {
     fullscreen: bool,
     #[serde(default = "default_off")]
     monitor_16_9: String,
+    #[serde(default = "default_off")]
+    virtual_display: String,
+    #[serde(default = "default_dpi")]
+    virtual_dpi: u16,
 }
 
 fn default_true() -> bool {
@@ -82,6 +87,9 @@ fn default_true() -> bool {
 }
 fn default_off() -> String {
     "off".into()
+}
+fn default_dpi() -> u16 {
+    240
 }
 
 fn default_profile_name() -> String {
@@ -118,6 +126,8 @@ impl Default for AppSettings {
             no_control: false,
             fullscreen: false,
             monitor_16_9: default_off(),
+            virtual_display: default_off(),
+            virtual_dpi: default_dpi(),
         }
     }
 }
@@ -293,6 +303,7 @@ struct OfflineApp {
     pair_addr: String,
     pair_code: String,
     show_pair: bool,
+    qr_payload: Option<String>,
     wifi_status: String,
 
     phone_only: bool,
@@ -334,6 +345,7 @@ impl OfflineApp {
     fn new() -> Self {
         logger::log("APP", "Offline started");
         let _ = bundle::ensure_runtime();
+        tray::start_tray_listener();
         let cfg = load_settings();
         let profile = load_profile(&cfg.active_profile);
         let async_update = Arc::new(Mutex::new(None));
@@ -359,6 +371,7 @@ impl OfflineApp {
             pair_addr: String::new(),
             pair_code: String::new(),
             show_pair: false,
+            qr_payload: None,
             wifi_status: String::new(),
             phone_only: false,
             screen_off: true,
@@ -493,7 +506,12 @@ impl OfflineApp {
             self.status_msg = "Connect a device first".into();
             return;
         };
-        let inj = TouchInjector::new(&info.serial, info.width.max(1080), info.height.max(2400));
+        let inj = TouchInjector::new(
+            &info.serial,
+            info.width.max(1080),
+            info.height.max(2400),
+            !self.phone_only && self.cfg.virtual_display != "off",
+        );
         let ctrl = HookController::start(
             inj,
             self.profile.clone(),
@@ -699,6 +717,34 @@ impl OfflineApp {
 impl eframe::App for OfflineApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_devices();
+        if tray::take_restore_request() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        }
+        let (hk_shot, hk_rec) = hooks::take_global_hotkeys();
+        if let Some(ref ser) = self.selected_serial {
+            if hk_shot {
+                let s = ser.clone();
+                let out = self.async_boost.clone();
+                self.status_msg = "Capturing screenshot...".into();
+                std::thread::spawn(move || {
+                    *out.lock().unwrap() = Some(capture_screenshot(&s));
+                });
+            }
+            if hk_rec {
+                if let Some((child, dest)) = self.rec_proc.take() {
+                    let out = self.async_boost.clone();
+                    let fname = dest.file_name().unwrap_or_default().to_string_lossy().to_string();
+                    self.status_msg = "Saving recording...".into();
+                    std::thread::spawn(move || {
+                        stop_recording(child);
+                        *out.lock().unwrap() = Some(format!("Saved Videos/Offline/{fname}"));
+                    });
+                } else if let Ok((c, dest)) = start_recording(ser, self.cfg.max_size, self.cfg.max_fps, &self.cfg.bitrate, self.cfg.audio) {
+                    self.rec_proc = Some((c, dest));
+                    self.status_msg = "Recording MP4...".into();
+                }
+            }
+        }
         // Reduce UI repaint rate while scrcpy is active so Offline uses ~0% GPU/CPU
         let interval = if self.scrcpy_proc.is_some() && !self.show_hud && !self.show_live_editor {
             Duration::from_millis(750)
@@ -719,6 +765,9 @@ impl eframe::App for OfflineApp {
                         }
                         if ui.button("? Guide").clicked() {
                             self.show_guide = !self.show_guide;
+                        }
+                        if ui.button("Hide to Tray").clicked() {
+                            tray::hide_to_tray();
                         }
                         if let Some(ref tag) = self.update_tag {
                             let ubtn = egui::Button::new(
@@ -816,6 +865,28 @@ impl eframe::App for OfflineApp {
                 let mut changed = false;
                 ui.horizontal(|ui| {
                     ui.label("Preset:");
+                    if ui.button("Auto").clicked() {
+                        let ram_gb = self
+                            .info
+                            .as_ref()
+                            .and_then(|i| i.ram.split_whitespace().next())
+                            .and_then(|n| n.parse::<u32>().ok())
+                            .unwrap_or(6);
+                        if ram_gb >= 8 {
+                            self.cfg.max_size = 1600;
+                            self.cfg.max_fps = 90;
+                            self.cfg.bitrate = "8M".into();
+                            self.cfg.no_mipmaps = false;
+                        } else {
+                            self.cfg.max_size = 1280;
+                            self.cfg.max_fps = 60;
+                            self.cfg.bitrate = "4M".into();
+                            self.cfg.no_mipmaps = true;
+                        }
+                        self.cfg.codec = "h264".into();
+                        changed = true;
+                        self.status_msg = "Auto quality tuned".into();
+                    }
                     if ui.button("Competitive (1024)").clicked() {
                         self.cfg.max_size = 1024;
                         self.cfg.max_fps = 60;
@@ -925,6 +996,28 @@ impl eframe::App for OfflineApp {
                 changed |= ui.checkbox(&mut self.cfg.low_latency_codec, "Ultra Low-Latency Encoding").changed();
                 changed |= ui.checkbox(&mut self.cfg.no_control, "Read-Only Mirror (Disables direct mouse clicks)").changed();
                 changed |= ui.checkbox(&mut self.cfg.fullscreen, "Launch in Fullscreen (Alt+F)").changed();
+                ui.horizontal(|ui| {
+                    ui.label("Display Mode:");
+                    for (lbl, vd) in [
+                        ("Mirror Phone", "off"),
+                        ("Dual-Screen 1080p", "1080p"),
+                        ("Dual-Screen 720p", "720p"),
+                    ] {
+                        if ui.selectable_label(self.cfg.virtual_display == vd, lbl).clicked() {
+                            self.cfg.virtual_display = vd.into();
+                            changed = true;
+                        }
+                    }
+                });
+                if self.cfg.virtual_display != "off" {
+                    ui.horizontal(|ui| {
+                        ui.label("Virtual DPI:");
+                        for (lbl, dpi) in [("Auto", 0u16), ("160", 160), ("240", 240), ("320", 320)] {
+                            changed |= ui.selectable_value(&mut self.cfg.virtual_dpi, dpi, lbl).changed();
+                        }
+                        ui.label(egui::RichText::new("(Phone & PC stay independent!)").size(10.5).color(GREEN));
+                    });
+                }
                 ui.horizontal(|ui| {
                     ui.label("24\" 16:9 Fit:");
                     for (lbl, m) in [("Off", "off"), ("1080p (16:9)", "1080p"), ("720p Fast (16:9)", "720p")] {
@@ -1275,8 +1368,8 @@ impl eframe::App for OfflineApp {
                                 }
                                 if self.show_pair {
                                     ui.horizontal(|ui| {
-                                        ui.add(egui::TextEdit::singleline(&mut self.pair_addr).hint_text("IP:PairPort").desired_width(150.0));
-                                        ui.add(egui::TextEdit::singleline(&mut self.pair_code).hint_text("6-digit code").desired_width(90.0));
+                                        ui.add(egui::TextEdit::singleline(&mut self.pair_addr).hint_text("IP:PairPort").desired_width(140.0));
+                                        ui.add(egui::TextEdit::singleline(&mut self.pair_code).hint_text("6-digit code").desired_width(82.0));
                                         if ui.button("Pair").clicked() {
                                             let a = self.pair_addr.clone();
                                             let c = self.pair_code.clone();
@@ -1286,7 +1379,59 @@ impl eframe::App for OfflineApp {
                                                 *out.lock().unwrap() = Some((ok, String::new(), msg));
                                             });
                                         }
+                                        if ui.button("QR Pair").clicked() {
+                                            let t = std::time::SystemTime::now()
+                                                .duration_since(std::time::UNIX_EPOCH)
+                                                .map(|d| d.subsec_nanos())
+                                                .unwrap_or(123456);
+                                            let svc = format!("OFFLINEE-{:04}", t % 10000);
+                                            let pass = format!("{:06}", (t / 7) % 1_000_000);
+                                            self.qr_payload = Some(format!("WIFI:T:ADB;S:{svc};P:{pass};;"));
+                                            self.wifi_status = "Scan QR in Phone -> Wireless debugging -> Pair with QR".into();
+                                            let out = self.async_wifi.clone();
+                                            std::thread::spawn(move || {
+                                                for _ in 0..30 {
+                                                    if let Some((ok, info)) = qr_pair_step(&svc, &pass) {
+                                                        let serial = if ok { info.clone() } else { String::new() };
+                                                        let msg = if ok { format!("QR Paired & Connected: {info}") } else { info };
+                                                        *out.lock().unwrap() = Some((ok, serial, msg));
+                                                        return;
+                                                    }
+                                                    std::thread::sleep(Duration::from_secs(2));
+                                                }
+                                            });
+                                        }
                                     });
+                                    if let Some(ref payload) = self.qr_payload {
+                                        if let Ok(code) = qrcode::QrCode::new(payload.as_bytes()) {
+                                            let w = code.width();
+                                            let cell = 3.0f32;
+                                            let pad = 6.0f32;
+                                            let total = w as f32 * cell + pad * 2.0;
+                                            ui.horizontal(|ui| {
+                                                let (rect, _) = ui.allocate_exact_size(egui::vec2(total, total), egui::Sense::hover());
+                                                let p = ui.painter();
+                                                p.rect_filled(rect, 4.0, egui::Color32::WHITE);
+                                                for y in 0..w {
+                                                    for x in 0..w {
+                                                        if code[(x, y)] == qrcode::Color::Dark {
+                                                            let r = egui::Rect::from_min_size(
+                                                                egui::pos2(rect.left() + pad + x as f32 * cell, rect.top() + pad + y as f32 * cell),
+                                                                egui::vec2(cell, cell),
+                                                            );
+                                                            p.rect_filled(r, 0.0, egui::Color32::BLACK);
+                                                        }
+                                                    }
+                                                }
+                                                ui.vertical(|ui| {
+                                                    ui.label(egui::RichText::new("Scan with Phone Camera / Wireless Debugging").size(11.0).color(CYAN));
+                                                    if ui.small_button("Close QR").clicked() {
+                                                        self.qr_payload = None;
+                                                    }
+                                                });
+                                            });
+                                        }
+                                    }
                                 }
                                 if !self.wifi_status.is_empty() {
                                     ui.label(egui::RichText::new(&self.wifi_status).size(11.5).color(MUTED));
@@ -1546,6 +1691,8 @@ impl eframe::App for OfflineApp {
                                         self.cfg.low_latency_codec,
                                         self.cfg.no_control,
                                         self.cfg.fullscreen,
+                                        &self.cfg.virtual_display,
+                                        self.cfg.virtual_dpi,
                                     ) {
                                         Ok(child) => {
                                             logger::log(

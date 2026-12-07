@@ -630,6 +630,30 @@ pub fn open_url(url: &str) {
         .spawn();
 }
 
+pub fn qr_pair_step(service: &str, pass: &str) -> Option<(bool, String)> {
+    let out = run_adb(&["mdns", "services"]).ok()?;
+    for line in out.lines() {
+        if line.contains(service) && line.contains("_adb-tls-pairing._tcp") {
+            if let Some(addr) = line.split_whitespace().last() {
+                if addr.contains(':') {
+                    let (ok, msg) = pair_wifi(addr, pass);
+                    if ok {
+                        if let Some(conn_addr) = mdns_scan() {
+                            let (cok, cmsg) = connect_wifi(&conn_addr);
+                            if cok {
+                                return Some((true, conn_addr));
+                            }
+                            return Some((false, cmsg));
+                        }
+                    }
+                    return Some((false, msg));
+                }
+            }
+        }
+    }
+    None
+}
+
 pub fn list_video_encoders(serial: &str) -> Vec<String> {
     let exe = find_scrcpy();
     let out = Command::new(&exe)
@@ -671,6 +695,8 @@ pub fn launch_scrcpy(
     low_latency_codec: bool,
     no_control: bool,
     fullscreen: bool,
+    virtual_display: &str,
+    virtual_dpi: u16,
 ) -> std::io::Result<Child> {
     let exe = find_scrcpy();
     let rt_dir = crate::bundle::ensure_runtime();
@@ -690,6 +716,23 @@ pub fn launch_scrcpy(
     };
     let fps_s = max_fps.to_string();
     let size_s = max_size.to_string();
+    let vd_arg = match virtual_display {
+        "1080p" => {
+            if virtual_dpi > 0 {
+                format!("--new-display=1920x1080/{virtual_dpi}")
+            } else {
+                "--new-display=1920x1080".into()
+            }
+        }
+        "720p" => {
+            if virtual_dpi > 0 {
+                format!("--new-display=1280x720/{virtual_dpi}")
+            } else {
+                "--new-display=1280x720".into()
+            }
+        }
+        _ => String::new(),
+    };
     let mut args = vec![
         "-s", serial,
         "--window-title", "Offline",
@@ -703,13 +746,17 @@ pub fn launch_scrcpy(
     if phone_only {
         args.extend(["--no-video", "--no-audio"]);
     } else {
+        if !vd_arg.is_empty() {
+            args.push(&vd_arg);
+            args.push("--display-ime-policy=local");
+        }
         if no_control {
             args.push("--no-control");
         }
         if fullscreen {
             args.push("--fullscreen");
         }
-        if max_size > 0 {
+        if max_size > 0 && vd_arg.is_empty() {
             args.extend(["--max-size", &size_s]);
         }
         if !bitrate.is_empty() {
@@ -732,7 +779,7 @@ pub fn launch_scrcpy(
         } else {
             args.push("--audio-buffer=30");
         }
-        if screen_off && !no_control {
+        if screen_off && !no_control && vd_arg.is_empty() {
             args.push("--turn-screen-off");
         }
     }

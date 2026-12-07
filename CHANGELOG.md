@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.2.0] - 2026-12-07
+
+### Added
+- **Dual-Screen Virtual Display (`1080p` / `720p`) + Custom DPI:** Run an independent 16:9 workspace/game display on your PC monitor while using your phone screen separately for anything else, with automatic `display_id` touch injection routing.
+- **QR Code Wi-Fi Pairing (Android 11+):** Click **QR Pair** and scan directly from *Wireless debugging -> Pair device with QR code* — zero manual IP/port typing.
+- **Auto Quality Preset:** Automatically picks optimal resolution, FPS, bitrate, and GPU mode based on your phone's RAM & hardware.
+- **Global Gaming Hotkeys:** **`Ctrl + Alt + S`** for instant screenshot (`Pictures/Offline/`) and **`Ctrl + Alt + R`** to start/stop MP4 recording without leaving your game.
+- **System Tray Minimize:** Click **Hide to Tray** to keep OFFLINEE running quietly in the Windows notification tray; click the tray icon to restore.
+
 ## [1.1.0] - 2026-12-07
 
 ### Added

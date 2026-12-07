@@ -69,7 +69,18 @@ static GLOBAL: OnceLock<Arc<Mutex<Option<EngineState>>>> = OnceLock::new();
 static FAST_BLOCK_CLICKS: AtomicBool = AtomicBool::new(false);
 static HUD_ACTIVE: AtomicBool = AtomicBool::new(false);
 static LAST_INPUT_US: AtomicU32 = AtomicU32::new(0);
+static HOTKEY_SHOT: AtomicBool = AtomicBool::new(false);
+static HOTKEY_REC: AtomicBool = AtomicBool::new(false);
+static CTRL_DOWN: AtomicBool = AtomicBool::new(false);
+static ALT_DOWN: AtomicBool = AtomicBool::new(false);
 static HUD_KEYS: OnceLock<Mutex<String>> = OnceLock::new();
+
+pub fn take_global_hotkeys() -> (bool, bool) {
+    (
+        HOTKEY_SHOT.swap(false, Ordering::Relaxed),
+        HOTKEY_REC.swap(false, Ordering::Relaxed),
+    )
+}
 
 fn spawn_macro(inj: TouchInjector, name: String, steps: Vec<MacroStep>) {
     logger::log("MACRO", format!("Run '{name}' ({} steps)", steps.len()));
@@ -389,6 +400,20 @@ unsafe extern "system" fn kb_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> 
         let kb = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
         let down = wparam.0 as u32 == WM_KEYDOWN || wparam.0 as u32 == WM_SYSKEYDOWN;
         let name = vk_name(kb.vkCode);
+
+        if name == "ctrl" {
+            CTRL_DOWN.store(down, Ordering::Relaxed);
+        } else if name == "alt" {
+            ALT_DOWN.store(down, Ordering::Relaxed);
+        } else if down && CTRL_DOWN.load(Ordering::Relaxed) && ALT_DOWN.load(Ordering::Relaxed) {
+            if name == "s" {
+                HOTKEY_SHOT.store(true, Ordering::Relaxed);
+                return LRESULT(1);
+            } else if name == "r" {
+                HOTKEY_REC.store(true, Ordering::Relaxed);
+                return LRESULT(1);
+            }
+        }
 
         let mut guard = state_slot().lock().unwrap();
         if let Some(ref mut st) = *guard {
