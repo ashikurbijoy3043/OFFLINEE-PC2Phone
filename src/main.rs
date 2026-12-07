@@ -20,8 +20,8 @@ use eframe::egui;
 use hooks::HookController;
 use injector::TouchInjector;
 use keymap::{
-    default_profile_for, import_bluestacks_cfg, load_profile, save_profile, ButtonBind,
-    KeymapProfile, MacroBind, MacroStep, PROFILE_NAMES,
+    default_profile_for, load_profile, save_profile, ButtonBind, KeymapProfile, MacroBind,
+    MacroStep, PROFILE_NAMES,
 };
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -1274,7 +1274,7 @@ impl eframe::App for OfflineApp {
                             if let Some(ref ser) = self.selected_serial {
                                 let s = ser.clone();
                                 ui.add_space(6.0);
-                                ui.horizontal(|ui| {
+                                ui.horizontal_wrapped(|ui| {
                                     ui.label(egui::RichText::new("PHONE:").size(10.5).strong().color(MUTED));
                                     if ui.button("Back").clicked() { send_keyevent(&s, 4); }
                                     if ui.button("Home").clicked() { send_keyevent(&s, 3); }
@@ -1291,7 +1291,7 @@ impl eframe::App for OfflineApp {
                                     }
                                     let is_rec = self.rec_proc.is_some();
                                     let rec_btn = egui::Button::new(
-                                        egui::RichText::new(if is_rec { "■ Stop" } else { "● Rec" })
+                                        egui::RichText::new(if is_rec { "STOP REC" } else { "REC" })
                                             .strong()
                                             .color(if is_rec { BG } else { egui::Color32::from_rgb(255, 95, 95) }),
                                     )
@@ -1315,7 +1315,7 @@ impl eframe::App for OfflineApp {
                                             }
                                         }
                                     }
-                                    let boost_btn = egui::Button::new(egui::RichText::new("⚡ Boost").strong().color(BG)).fill(GREEN);
+                                    let boost_btn = egui::Button::new(egui::RichText::new("Boost").strong().color(BG)).fill(GREEN);
                                     if ui.add(boost_btn).clicked() {
                                         let ser_c = s.clone();
                                         let out = self.async_boost.clone();
@@ -1445,30 +1445,11 @@ impl eframe::App for OfflineApp {
                             }
 
                             ui.add_space(6.0);
-                            ui.horizontal(|ui| {
+                            ui.horizontal_wrapped(|ui| {
                                 if ui.button("Edit on live game").clicked() {
                                     self.show_live_editor = !self.show_live_editor;
                                     if self.show_live_editor {
                                         self.request_editor_bg();
-                                    }
-                                }
-                                if ui.button("Import BlueStacks .cfg").clicked() {
-                                    if let Some(path) = rfd::FileDialog::new()
-                                        .set_directory(r"C:\ProgramData\BlueStacks_nxt\Engine\UserData\InputMapper\UserFiles")
-                                        .add_filter("BlueStacks Config", &["cfg"])
-                                        .pick_file()
-                                    {
-                                        match import_bluestacks_cfg(&path) {
-                                            Ok(p) => {
-                                                self.profile = p;
-                                                save_profile(&self.profile);
-                                                if let Some(ref ctrl) = self.hook_ctrl {
-                                                    ctrl.update_profile(self.profile.clone());
-                                                }
-                                                self.status_msg = format!("Imported {}", self.profile.name);
-                                            }
-                                            Err(e) => self.status_msg = e,
-                                        }
                                     }
                                 }
                                 if ui.button("Export .json").clicked() {
@@ -1510,7 +1491,7 @@ impl eframe::App for OfflineApp {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let running = self.scrcpy_proc.is_some();
                             let can_start = self.selected_serial.is_some() && !running;
-                            let btn_txt = if running { "● Session Running" } else { "  Start Playing  " };
+                            let btn_txt = if running { "Session Running" } else { "  Start Playing  " };
                             let (txt_col, fill_col, stroke_col) = if can_start {
                                 (BG, YELLOW, YELLOW)
                             } else if running {

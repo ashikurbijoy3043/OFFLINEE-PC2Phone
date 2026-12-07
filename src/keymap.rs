@@ -201,6 +201,7 @@ pub fn joystick_point(profile: &KeymapProfile, pressed: &HashSet<String>) -> (f3
     (cx + dx / mag * r, cy + dy / mag * r)
 }
 
+#[allow(dead_code)]
 pub fn import_bluestacks_cfg(path: &Path) -> Result<KeymapProfile, String> {
     let raw_txt = fs::read_to_string(path).map_err(|e| e.to_string())?;
     let val: serde_json::Value = serde_json::from_str(&raw_txt).map_err(|e| e.to_string())?;
