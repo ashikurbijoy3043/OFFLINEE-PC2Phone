@@ -630,6 +630,25 @@ pub fn open_url(url: &str) {
         .spawn();
 }
 
+/// Checks Windows PnP USB devices to see if an Android/MTP phone is plugged in without ADB enabled yet.
+pub fn detect_unconfigured_usb_phone() -> Option<String> {
+    let out = Command::new("powershell")
+        .args([
+            "-NoProfile",
+            "-Command",
+            "Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.Class -in @('WPD','AndroidUsbDeviceClass','USBDevice') -and $_.FriendlyName -notmatch 'Hub|Root|Host|Mouse|Keyboard|Audio|Camera|Bluetooth' } | Select-Object -First 1 -ExpandProperty FriendlyName",
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    let name = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if name.is_empty() {
+        None
+    } else {
+        Some(name)
+    }
+}
+
 pub fn qr_pair_step(service: &str, pass: &str) -> Option<(bool, String)> {
     let out = run_adb(&["mdns", "services"]).ok()?;
     for line in out.lines() {

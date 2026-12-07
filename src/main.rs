@@ -12,9 +12,9 @@ mod tray;
 
 use adb::{
     apply_scrcpy_icon, boost_android_game, capture_screenshot, check_latest_release, collect_info,
-    connect_wifi, devices, disconnect_wifi, find_scrcpy_client_rect, install_apk, launch_scrcpy,
-    list_video_encoders, make_window_translucent, mdns_scan, open_url, pair_wifi,
-    push_file_to_phone, qr_pair_step, reset_display_size, send_keyevent,
+    connect_wifi, detect_unconfigured_usb_phone, devices, disconnect_wifi, find_scrcpy_client_rect,
+    install_apk, launch_scrcpy, list_video_encoders, make_window_translucent, mdns_scan, open_url,
+    pair_wifi, push_file_to_phone, qr_pair_step, reset_display_size, send_keyevent,
     send_main_window_behind_game, set_animation_boost, set_display_aspect_16_9, start_recording,
     stop_recording, usb_to_wifi, AdbDevice, DeviceInfo,
 };
@@ -80,6 +80,8 @@ struct AppSettings {
     virtual_display: String,
     #[serde(default = "default_dpi")]
     virtual_dpi: u16,
+    #[serde(default)]
+    auto_launch_usb: bool,
 }
 
 fn default_true() -> bool {
@@ -128,6 +130,7 @@ impl Default for AppSettings {
             monitor_16_9: default_off(),
             virtual_display: default_off(),
             virtual_dpi: default_dpi(),
+            auto_launch_usb: false,
         }
     }
 }
@@ -285,6 +288,7 @@ fn draw_diagram(ui: &mut egui::Ui, is_wifi: bool, ready: bool, is_ios: bool) {
 }
 
 type AsyncIosScan = Arc<Mutex<Option<(ios::UsbmuxState, Vec<ios::IosDevice>)>>>;
+type AsyncDevices = Arc<Mutex<Option<(Vec<AdbDevice>, Option<String>)>>>;
 
 struct OfflineApp {
     platform_ios: bool,
@@ -331,8 +335,10 @@ struct OfflineApp {
     update_tag: Option<String>,
     async_update: Arc<Mutex<Option<String>>>,
 
-    async_devices: Arc<Mutex<Option<Vec<AdbDevice>>>>,
+    async_devices: AsyncDevices,
     devices_busy: Arc<AtomicBool>,
+    usb_phone_hint: Option<String>,
+    auto_launched_serial: Option<String>,
     async_info: Arc<Mutex<Option<DeviceInfo>>>,
     async_wifi: Arc<Mutex<Option<(bool, String, String)>>>,
     async_scan: Arc<Mutex<Option<Option<String>>>>,
@@ -397,6 +403,8 @@ impl OfflineApp {
             async_update,
             async_devices: Arc::new(Mutex::new(None)),
             devices_busy: Arc::new(AtomicBool::new(false)),
+            usb_phone_hint: None,
+            auto_launched_serial: None,
             async_info: Arc::new(Mutex::new(None)),
             async_wifi: Arc::new(Mutex::new(None)),
             async_scan: Arc::new(Mutex::new(None)),
@@ -425,8 +433,12 @@ impl OfflineApp {
             logger::log("ADB", format!("Found {} video encoders", encs.len()));
             self.encoders = encs;
         }
-        if let Some(devs) = self.async_devices.lock().unwrap().take() {
+        if let Some((devs, usb_hint)) = self.async_devices.lock().unwrap().take() {
             self.devices = devs;
+            self.usb_phone_hint = usb_hint;
+            if self.devices.is_empty() {
+                self.auto_launched_serial = None;
+            }
             if self.selected_serial.is_none()
                 || !self.devices.iter().any(|d| Some(&d.serial) == self.selected_serial.as_ref())
             {
@@ -443,9 +455,41 @@ impl OfflineApp {
                 }
             }
         }
-        if let Some(info) = self.async_info.lock().unwrap().take() {
+        let maybe_info = self.async_info.lock().unwrap().take();
+        if let Some(info) = maybe_info {
             logger::log("ADB", format!("Device ready: {} ({}x{})", info.model, info.width, info.height));
+            let ser = info.serial.clone();
             self.info = Some(info);
+            if self.cfg.auto_launch_usb
+                && self.scrcpy_proc.is_none()
+                && self.auto_launched_serial.as_deref() != Some(&ser)
+            {
+                self.auto_launched_serial = Some(ser.clone());
+                if let Ok(child) = launch_scrcpy(
+                    &ser,
+                    self.phone_only,
+                    self.screen_off,
+                    self.cfg.max_fps,
+                    self.cfg.max_size,
+                    &self.cfg.bitrate,
+                    &self.cfg.codec,
+                    self.cfg.audio,
+                    self.cfg.no_mipmaps,
+                    &self.cfg.video_encoder,
+                    self.cfg.low_latency_codec,
+                    self.cfg.no_control,
+                    self.cfg.fullscreen,
+                    &self.cfg.virtual_display,
+                    self.cfg.virtual_dpi,
+                ) {
+                    self.scrcpy_proc = Some(child);
+                    self.icon_ticks = 0;
+                    self.status_msg = "Auto-started on USB!".into();
+                    if !self.mapping_on {
+                        self.toggle_mapping(true);
+                    }
+                }
+            }
         }
         if let Some((ok, serial, msg)) = self.async_wifi.lock().unwrap().take() {
             logger::log("WIFI", &msg);
@@ -488,7 +532,12 @@ impl OfflineApp {
             let busy = self.devices_busy.clone();
             std::thread::spawn(move || {
                 let d = devices();
-                *out.lock().unwrap() = Some(d);
+                let hint = if d.is_empty() {
+                    detect_unconfigured_usb_phone()
+                } else {
+                    None
+                };
+                *out.lock().unwrap() = Some((d, hint));
                 busy.store(false, Ordering::Relaxed);
             });
         }
@@ -1002,6 +1051,7 @@ impl eframe::App for OfflineApp {
                 changed |= ui.checkbox(&mut self.cfg.low_latency_codec, "Ultra Low-Latency Encoding").changed();
                 changed |= ui.checkbox(&mut self.cfg.no_control, "Read-Only Mirror (Disables direct mouse clicks)").changed();
                 changed |= ui.checkbox(&mut self.cfg.fullscreen, "Launch in Fullscreen (Alt+F)").changed();
+                changed |= ui.checkbox(&mut self.cfg.auto_launch_usb, "Plug & Play Auto-Start when USB connects").changed();
                 ui.horizontal(|ui| {
                     ui.label("Display Mode:");
                     for (lbl, vd) in [
@@ -1309,13 +1359,31 @@ impl eframe::App for OfflineApp {
                             ui.add_space(6.0);
 
                             if self.devices.is_empty() {
-                                ui.label(egui::RichText::new("Plug in your Android phone over USB or connect via Wi-Fi.").color(MUTED));
+                                if let Some(ref pname) = self.usb_phone_hint {
+                                    egui::Frame::none()
+                                        .fill(BLUE_TAB)
+                                        .stroke(egui::Stroke::new(1.0_f32, YELLOW))
+                                        .rounding(8.0)
+                                        .inner_margin(10.0)
+                                        .show(ui, |ui| {
+                                            ui.label(egui::RichText::new(format!("USB Cable Detected: {pname}")).strong().color(YELLOW));
+                                            ui.label(egui::RichText::new("1-time setup needed: Enable USB Debugging in Developer Options & tap Allow.").size(11.5).color(TEXT));
+                                            if ui.small_button("Open 1-Min Setup Guide").clicked() {
+                                                self.show_guide = true;
+                                            }
+                                        });
+                                } else {
+                                    ui.label(egui::RichText::new("Plug in your Android phone over USB or connect via Wi-Fi.").color(MUTED));
+                                }
                             } else {
                                 for d in &self.devices {
                                     let sel = self.selected_serial.as_ref() == Some(&d.serial);
                                     if ui.selectable_label(sel, format!("{}  ({})  [{}]", d.model, d.serial, d.state)).clicked() {
                                         self.selected_serial = Some(d.serial.clone());
                                         self.info = None;
+                                    }
+                                    if d.state == "unauthorized" {
+                                        ui.label(egui::RichText::new("-> Unlock your phone & tap 'Allow USB debugging' on the popup!").size(11.5).color(YELLOW));
                                     }
                                 }
                             }
