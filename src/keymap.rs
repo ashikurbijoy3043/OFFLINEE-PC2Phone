@@ -122,8 +122,10 @@ impl Default for KeymapProfile {
 pub const PROFILE_NAMES: [&str; 4] = ["Free Fire", "PUBG / BGMI", "CODM", "Custom"];
 
 pub fn default_profile_for(name: &str) -> KeymapProfile {
-    let mut p = KeymapProfile::default();
-    p.name = name.into();
+    let mut p = KeymapProfile {
+        name: name.into(),
+        ..Default::default()
+    };
     match name {
         "PUBG / BGMI" => {
             p.joystick.center = [0.16, 0.76];
@@ -210,12 +212,14 @@ pub fn import_bluestacks_cfg(path: &Path) -> Result<KeymapProfile, String> {
         .ok_or("Empty ControlSchemes")?;
     let controls = scheme["GameControls"].as_array().ok_or("No GameControls")?;
 
-    let mut prof = KeymapProfile::default();
-    prof.name = path
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("Imported")
-        .to_string();
+    let mut prof = KeymapProfile {
+        name: path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("Imported")
+            .to_string(),
+        ..Default::default()
+    };
     prof.buttons.clear();
 
     for c in controls {

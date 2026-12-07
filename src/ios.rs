@@ -63,7 +63,7 @@ fn read_usbmux_packet(stream: &mut TcpStream) -> std::io::Result<String> {
     let mut hdr = [0u8; 16];
     stream.read_exact(&mut hdr)?;
     let total_len = u32::from_le_bytes([hdr[0], hdr[1], hdr[2], hdr[3]]) as usize;
-    if total_len < 16 || total_len > 2 * 1024 * 1024 {
+    if !(16..=2 * 1024 * 1024).contains(&total_len) {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
             "Invalid usbmuxd frame length",

@@ -105,10 +105,12 @@ pub fn patch_exe_icon(exe_path: &Path) {
         };
         let rt_icon = PCWSTR(3usize as *const u16);
         let rt_group_icon = PCWSTR(14usize as *const u16);
+        let res_id_1 = PCWSTR(std::ptr::without_provenance(1));
+        let res_id_0 = PCWSTR(std::ptr::null());
         let _ = UpdateResourceW(
             h,
             rt_icon,
-            PCWSTR(1usize as *const u16),
+            res_id_1,
             0,
             Some(dib.as_ptr().cast()),
             dib.len() as u32,
@@ -116,7 +118,7 @@ pub fn patch_exe_icon(exe_path: &Path) {
         let _ = UpdateResourceW(
             h,
             rt_group_icon,
-            PCWSTR(0usize as *const u16),
+            res_id_0,
             0,
             Some(grp.as_ptr().cast()),
             grp.len() as u32,
@@ -124,7 +126,7 @@ pub fn patch_exe_icon(exe_path: &Path) {
         let _ = UpdateResourceW(
             h,
             rt_group_icon,
-            PCWSTR(1usize as *const u16),
+            res_id_1,
             0,
             Some(grp.as_ptr().cast()),
             grp.len() as u32,
@@ -168,7 +170,7 @@ fn read_u64<R: Read>(r: &mut R) -> std::io::Result<u64> {
     Ok(u64::from_le_bytes(b))
 }
 
-fn extract_bundle(dir: &PathBuf) -> std::io::Result<()> {
+fn extract_bundle(dir: &Path) -> std::io::Result<()> {
     let mut dec = ZlibDecoder::new(BUNDLE_BYTES);
     let count = read_u32(&mut dec)?;
     for _ in 0..count {

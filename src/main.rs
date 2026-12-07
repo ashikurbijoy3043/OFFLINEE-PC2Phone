@@ -175,7 +175,7 @@ fn make_app_icon() -> egui::IconData {
             let dy = y as f32 - c;
             let r = (dx * dx + dy * dy).sqrt();
             let idx = (y * size + x) * 4;
-            if r <= 14.5 && r >= 7.0 {
+            if (7.0..=14.5).contains(&r) {
                 // Yellow ring #ffd400
                 rgba[idx] = 255;
                 rgba[idx + 1] = 212;
@@ -270,13 +270,15 @@ fn draw_diagram(ui: &mut egui::Ui, is_wifi: bool, ready: bool, is_ios: bool) {
     p.text(egui::pos2(right_r.center().x, cy + 36.0), egui::Align2::CENTER_CENTER, target_sub, egui::FontId::proportional(10.5), MUTED);
 }
 
+type AsyncIosScan = Arc<Mutex<Option<(ios::UsbmuxState, Vec<ios::IosDevice>)>>>;
+
 struct OfflineApp {
     platform_ios: bool,
     ios_mode: ios::IosConnectionMode,
     ios_usbmux: ios::UsbmuxState,
     ios_devices: Vec<ios::IosDevice>,
     ios_wda_status: String,
-    async_ios_scan: Arc<Mutex<Option<(ios::UsbmuxState, Vec<ios::IosDevice>)>>>,
+    async_ios_scan: AsyncIosScan,
     async_ios_wda: Arc<Mutex<Option<String>>>,
     devices: Vec<AdbDevice>,
     selected_serial: Option<String>,
