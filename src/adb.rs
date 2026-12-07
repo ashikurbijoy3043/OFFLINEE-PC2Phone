@@ -423,6 +423,19 @@ pub fn reset_display_size(serial: &str) {
     });
 }
 
+pub fn capture_screen_png_bytes(serial: &str) -> Option<Vec<u8>> {
+    let out = Command::new(find_adb())
+        .args(["-s", serial, "exec-out", "screencap", "-p"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    if out.status.success() && out.stdout.len() > 128 {
+        Some(out.stdout)
+    } else {
+        None
+    }
+}
+
 pub fn capture_screenshot(serial: &str) -> String {
     let pics = std::env::var("USERPROFILE")
         .map(|u| PathBuf::from(u).join("Pictures").join("Offline"))

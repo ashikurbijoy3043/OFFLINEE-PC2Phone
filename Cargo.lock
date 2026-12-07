@@ -2260,6 +2260,7 @@ version = "1.1.0"
 dependencies = [
  "eframe",
  "flate2",
+ "image",
  "rfd",
  "serde",
  "serde_json",

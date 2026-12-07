@@ -10,11 +10,11 @@ mod logger;
 mod overlay;
 
 use adb::{
-    apply_scrcpy_icon, boost_android_game, capture_screenshot, check_latest_release, collect_info,
-    connect_wifi, devices, disconnect_wifi, find_scrcpy_client_rect, install_apk, launch_scrcpy,
-    list_video_encoders, mdns_scan, open_url, pair_wifi, push_file_to_phone, reset_display_size,
-    send_keyevent, set_animation_boost, set_display_aspect_16_9, start_recording, stop_recording,
-    usb_to_wifi, AdbDevice, DeviceInfo,
+    apply_scrcpy_icon, boost_android_game, capture_screen_png_bytes, capture_screenshot,
+    check_latest_release, collect_info, connect_wifi, devices, disconnect_wifi,
+    find_scrcpy_client_rect, install_apk, launch_scrcpy, list_video_encoders, mdns_scan, open_url,
+    pair_wifi, push_file_to_phone, reset_display_size, send_keyevent, set_animation_boost,
+    set_display_aspect_16_9, start_recording, stop_recording, usb_to_wifi, AdbDevice, DeviceInfo,
 };
 use eframe::egui;
 use hooks::HookController;
@@ -305,6 +305,8 @@ struct OfflineApp {
     show_crosshair: bool,
     show_live_editor: bool,
     editor_selected: Option<usize>,
+    editor_bg_tex: Option<egui::TextureHandle>,
+    async_editor_png: Arc<Mutex<Option<Vec<u8>>>>,
 
     mapping_on: bool,
     hook_ctrl: Option<HookController>,
@@ -367,6 +369,8 @@ impl OfflineApp {
             show_crosshair: false,
             show_live_editor: false,
             editor_selected: None,
+            editor_bg_tex: None,
+            async_editor_png: Arc::new(Mutex::new(None)),
             mapping_on: false,
             hook_ctrl: None,
             overlay: overlay::OverlayController::new(),
@@ -518,9 +522,33 @@ impl OfflineApp {
         );
     }
 
+    fn request_editor_bg(&self) {
+        if let Some(ref ser) = self.selected_serial {
+            let s = ser.clone();
+            let out = self.async_editor_png.clone();
+            std::thread::spawn(move || {
+                if let Some(bytes) = capture_screen_png_bytes(&s) {
+                    *out.lock().unwrap() = Some(bytes);
+                }
+            });
+        }
+    }
+
     fn render_live_editor(&mut self, ctx: &egui::Context) {
         if !self.show_live_editor {
             return;
+        }
+        if let Some(png_bytes) = self.async_editor_png.lock().unwrap().take() {
+            if let Ok(img) = image::load_from_memory(&png_bytes) {
+                let rgba = img.to_rgba8();
+                let size = [rgba.width() as usize, rgba.height() as usize];
+                let color_img = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
+                self.editor_bg_tex = Some(ctx.load_texture(
+                    "offline_editor_bg",
+                    color_img,
+                    egui::TextureOptions::LINEAR,
+                ));
+            }
         }
         let rc = find_scrcpy_client_rect("Offline");
         let ppp = ctx.pixels_per_point().max(1.0);
@@ -555,6 +583,9 @@ impl OfflineApp {
                         self.profile.buttons.push(ButtonBind { key: "f".into(), x: 0.5, y: 0.6, mode: "hold".into(), label: "Button".into() });
                         self.editor_selected = Some(2 + self.profile.buttons.len());
                     }
+                    if ui.button("Refresh Screen").clicked() {
+                        self.request_editor_bg();
+                    }
                     if ui.button("Reset").clicked() {
                         self.profile = default_profile_for(&self.profile.name);
                         self.editor_selected = None;
@@ -580,6 +611,12 @@ impl OfflineApp {
                 let rect = ui.available_rect_before_wrap();
                 let resp = ui.allocate_rect(rect, egui::Sense::click_and_drag());
                 let painter = ui.painter_at(rect);
+
+                if let Some(ref tex) = self.editor_bg_tex {
+                    let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+                    painter.image(tex.id(), rect, uv, egui::Color32::WHITE);
+                    painter.rect_filled(rect, 0.0, egui::Color32::from_rgba_unmultiplied(0, 0, 0, 50));
+                }
 
                 if let Some(sel) = self.editor_selected {
                     ctx.input(|i| {
@@ -1411,6 +1448,9 @@ impl eframe::App for OfflineApp {
                             ui.horizontal(|ui| {
                                 if ui.button("Edit on live game").clicked() {
                                     self.show_live_editor = !self.show_live_editor;
+                                    if self.show_live_editor {
+                                        self.request_editor_bg();
+                                    }
                                 }
                                 if ui.button("Import BlueStacks .cfg").clicked() {
                                     if let Some(path) = rfd::FileDialog::new()
