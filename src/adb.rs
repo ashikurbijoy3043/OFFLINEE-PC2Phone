@@ -2,12 +2,14 @@ use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use windows::core::PCWSTR;
-use windows::Win32::Foundation::{BOOL, HWND, LPARAM, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{BOOL, COLORREF, HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClassNameW, GetClientRect, GetWindowTextW, GetWindowThreadProcessId,
-    IsIconic, IsWindowVisible, LoadImageW, SendMessageW, SetClassLongPtrW, SetForegroundWindow,
-    GCLP_HICON, GCLP_HICONSM, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_LOADFROMFILE, WM_SETICON,
+    EnumWindows, FindWindowW, GetClassNameW, GetClientRect, GetWindowLongW, GetWindowTextW,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, LoadImageW, SendMessageW,
+    SetClassLongPtrW, SetForegroundWindow, SetLayeredWindowAttributes, SetWindowLongW, GCLP_HICON,
+    GCLP_HICONSM, GWL_EXSTYLE, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_LOADFROMFILE, LWA_ALPHA,
+    WM_SETICON, WS_EX_LAYERED,
 };
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -337,6 +339,23 @@ fn find_scrcpy_hwnd_and_rect(title: &str, focus: bool) -> Option<(HWND, (i32, i3
     }
 }
 
+pub fn make_window_translucent(title: &str, alpha: u8) -> bool {
+    let wide: Vec<u16> = title.encode_utf16().chain(Some(0)).collect();
+    unsafe {
+        let Ok(hwnd) = FindWindowW(None, PCWSTR(wide.as_ptr())) else {
+            return false;
+        };
+        if hwnd.0.is_null() {
+            return false;
+        }
+        let ex = GetWindowLongW(hwnd, GWL_EXSTYLE);
+        if (ex as u32 & WS_EX_LAYERED.0) == 0 {
+            SetWindowLongW(hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED.0 as i32);
+        }
+        SetLayeredWindowAttributes(hwnd, COLORREF(0), alpha, LWA_ALPHA).is_ok()
+    }
+}
+
 pub fn apply_scrcpy_icon(pid: u32) -> bool {
     let base = std::env::var("APPDATA").unwrap_or_else(|_| ".".into());
     let ico = PathBuf::from(&base).join("Offline").join("offline.ico");
@@ -421,19 +440,6 @@ pub fn reset_display_size(serial: &str) {
     std::thread::spawn(move || {
         let _ = run_adb(&["-s", &s, "shell", "wm size reset"]);
     });
-}
-
-pub fn capture_screen_png_bytes(serial: &str) -> Option<Vec<u8>> {
-    let out = Command::new(find_adb())
-        .args(["-s", serial, "exec-out", "screencap", "-p"])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .ok()?;
-    if out.status.success() && out.stdout.len() > 128 {
-        Some(out.stdout)
-    } else {
-        None
-    }
 }
 
 pub fn capture_screenshot(serial: &str) -> String {
