@@ -11,10 +11,11 @@ mod overlay;
 
 use adb::{
     apply_scrcpy_icon, boost_android_game, capture_screenshot, check_latest_release, collect_info,
-    connect_wifi, devices, disconnect_wifi, find_scrcpy_client_rect, focus_scrcpy_window,
-    install_apk, launch_scrcpy, list_video_encoders, make_window_translucent, mdns_scan, open_url,
-    pair_wifi, push_file_to_phone, reset_display_size, send_keyevent, set_animation_boost,
-    set_display_aspect_16_9, start_recording, stop_recording, usb_to_wifi, AdbDevice, DeviceInfo,
+    connect_wifi, devices, disconnect_wifi, find_scrcpy_client_rect, install_apk, launch_scrcpy,
+    list_video_encoders, make_window_translucent, mdns_scan, open_url, pair_wifi,
+    push_file_to_phone, reset_display_size, send_keyevent, send_main_window_behind_game,
+    set_animation_boost, set_display_aspect_16_9, start_recording, stop_recording, usb_to_wifi,
+    AdbDevice, DeviceInfo,
 };
 use eframe::egui;
 use hooks::HookController;
@@ -527,6 +528,7 @@ impl OfflineApp {
         }
         if !self.editor_alpha_applied && make_window_translucent("Offline Keymap Editor", 165) {
             self.editor_alpha_applied = true;
+            send_main_window_behind_game();
         }
         let rc = find_scrcpy_client_rect("Offline");
         let ppp = ctx.pixels_per_point().max(1.0);
@@ -1421,7 +1423,7 @@ impl eframe::App for OfflineApp {
                                     self.show_live_editor = !self.show_live_editor;
                                     self.editor_alpha_applied = false;
                                     if self.show_live_editor {
-                                        let _ = focus_scrcpy_window("Offline");
+                                        send_main_window_behind_game();
                                     }
                                 }
                                 if ui.button("Export .json").clicked() {

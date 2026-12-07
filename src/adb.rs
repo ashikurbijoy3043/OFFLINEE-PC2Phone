@@ -7,9 +7,10 @@ use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, FindWindowW, GetClassNameW, GetClientRect, GetWindowLongW, GetWindowTextW,
     GetWindowThreadProcessId, IsIconic, IsWindowVisible, LoadImageW, SendMessageW,
-    SetClassLongPtrW, SetForegroundWindow, SetLayeredWindowAttributes, SetWindowLongW, GCLP_HICON,
-    GCLP_HICONSM, GWL_EXSTYLE, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_LOADFROMFILE, LWA_ALPHA,
-    WM_SETICON, WS_EX_LAYERED,
+    SetClassLongPtrW, SetForegroundWindow, SetLayeredWindowAttributes, SetWindowLongW,
+    SetWindowPos, GCLP_HICON, GCLP_HICONSM, GWL_EXSTYLE, HWND_BOTTOM, ICON_BIG, ICON_SMALL,
+    IMAGE_ICON, LR_LOADFROMFILE, LWA_ALPHA, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, WM_SETICON,
+    WS_EX_LAYERED,
 };
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -337,6 +338,48 @@ fn find_scrcpy_hwnd_and_rect(title: &str, focus: bool) -> Option<(HWND, (i32, i3
         }
         Some((hwnd, (pt.x, pt.y, w, h)))
     }
+}
+
+pub fn send_main_window_behind_game() {
+    struct Ctx {
+        main_hwnd: Option<HWND>,
+    }
+    unsafe extern "system" fn cb(hwnd: HWND, lp: LPARAM) -> BOOL {
+        let ctx = &mut *(lp.0 as *mut Ctx);
+        if !IsWindowVisible(hwnd).as_bool() {
+            return BOOL(1);
+        }
+        let mut tbuf = [0u16; 64];
+        let tlen = GetWindowTextW(hwnd, &mut tbuf);
+        if String::from_utf16_lossy(&tbuf[..tlen as usize]) != "Offline" {
+            return BOOL(1);
+        }
+        let mut cbuf = [0u16; 64];
+        let clen = GetClassNameW(hwnd, &mut cbuf);
+        let cls = String::from_utf16_lossy(&cbuf[..clen as usize]);
+        // Main egui/winit window is NOT an SDL window
+        if !cls.starts_with("SDL") {
+            ctx.main_hwnd = Some(hwnd);
+            return BOOL(0);
+        }
+        BOOL(1)
+    }
+    unsafe {
+        let mut ctx = Ctx { main_hwnd: None };
+        let _ = EnumWindows(Some(cb), LPARAM(&mut ctx as *mut Ctx as isize));
+        if let Some(hwnd) = ctx.main_hwnd {
+            let _ = SetWindowPos(
+                hwnd,
+                HWND_BOTTOM,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+        }
+    }
+    let _ = focus_scrcpy_window("Offline");
 }
 
 pub fn make_window_translucent(title: &str, alpha: u8) -> bool {
