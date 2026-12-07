@@ -1,0 +1,6 @@
+/target/
+/vendor/
+offline.exe
+offline.log
+*.pdb
+*.log
