@@ -299,6 +299,7 @@ struct OfflineApp {
     screen_off: bool,
     cfg: AppSettings,
     show_settings: bool,
+    show_guide: bool,
 
     profile: KeymapProfile,
     lock_mouse: bool,
@@ -363,6 +364,7 @@ impl OfflineApp {
             screen_off: true,
             cfg,
             show_settings: false,
+            show_guide: false,
             profile,
             lock_mouse: true,
             show_hud: false,
@@ -715,6 +717,9 @@ impl eframe::App for OfflineApp {
                         if ui.button("⚙ Settings").clicked() {
                             self.show_settings = !self.show_settings;
                         }
+                        if ui.button("? Guide").clicked() {
+                            self.show_guide = !self.show_guide;
+                        }
                         if let Some(ref tag) = self.update_tag {
                             let ubtn = egui::Button::new(
                                 egui::RichText::new(format!("⬆ Update {tag}")).strong().size(11.5).color(BG),
@@ -760,6 +765,50 @@ impl eframe::App for OfflineApp {
             } else {
                 self.status_msg = "Connect a phone first to install/send files".into();
             }
+        }
+
+        if self.show_guide {
+            egui::Window::new("Offline — Setup & Connection Guide")
+                .open(&mut self.show_guide)
+                .default_size([520.0, 420.0])
+                .show(ctx, |ui| {
+                    egui::ScrollArea::vertical().show(ui, |ui| {
+                        ui.label(egui::RichText::new("1. Enable Developer Options").strong().color(YELLOW));
+                        ui.label("• Settings -> About Phone -> Tap 'Build number' 7 times.");
+                        ui.label("• Xiaomi / Redmi / POCO: Tap 'OS version' (or MIUI version) 7 times.");
+                        ui.add_space(6.0);
+
+                        ui.label(egui::RichText::new("2. Enable USB Debugging").strong().color(YELLOW));
+                        ui.label("• Settings -> Developer options -> Turn ON 'USB debugging'.");
+                        ui.label(
+                            egui::RichText::new("• Xiaomi / POCO / Oppo / Realme: Also turn ON 'USB debugging (Security settings)' (or 'Disable permission monitoring') so mouse & keyboard touch works!")
+                                .color(CYAN),
+                        );
+                        ui.add_space(6.0);
+
+                        ui.label(egui::RichText::new("3A. Connect via USB (Lowest Latency)").strong().color(YELLOW));
+                        ui.label("• Plug into a USB 3.0 port, choose 'File Transfer', and tap 'Allow USB debugging' on your phone.");
+                        ui.add_space(6.0);
+
+                        ui.label(egui::RichText::new("3B. Connect via Wi-Fi (Wireless)").strong().color(YELLOW));
+                        ui.label("• Easy way: Connect USB once -> click 'USB -> Wi-Fi' -> unplug cable.");
+                        ui.label("• No-cable (Android 11+): Developer options -> Wireless debugging -> Pair with code -> click 'Android 11+ Pairing +' -> enter IP:PairPort + 6-digit code -> Pair -> Scan -> Connect.");
+                        ui.add_space(6.0);
+
+                        ui.label(egui::RichText::new("4. Playing & Controls").strong().color(YELLOW));
+                        ui.label("• F1 / F8: Lock or Unlock mouse  |  Hold X: Temp unlock  |  Alt+F: Fullscreen.");
+                        ui.label("• Drag & Drop: Drop any .apk onto Offline to install, or any file to send to Download/.");
+                        ui.label("• 0 FPS Drop: Use Settings -> Low-End Smooth or Competitive (1024), or 'Play on the phone' mode.");
+                        ui.add_space(8.0);
+
+                        ui.horizontal(|ui| {
+                            ui.label(egui::RichText::new("Need help?").color(MUTED));
+                            if ui.button("Join Discord Support").clicked() {
+                                open_url("https://discord.gg/EQp2N3nRam");
+                            }
+                        });
+                    });
+                });
         }
 
         if self.show_settings {
