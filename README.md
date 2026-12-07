@@ -52,6 +52,31 @@ Play mobile games on your real Android device using PC mouse & keyboard — zero
 
 ---
 
+## Why Built in Rust?
+
+- **Zero Input Stutter (No GC / No GIL):** Unlike Python or Electron/JS tools, Rust compiles straight to native x64 machine code with no garbage collector pauses — Windows `WH_KEYBOARD_LL`, `WH_MOUSE_LL`, and `WM_INPUT` Raw Input run in microseconds.
+- **Zero-Overhead Overlays:** Crosshair and Key HUD use native Win32 layered windows (`LWA_COLORKEY`) instead of heavy secondary OpenGL/browser windows, keeping FPS drops at **0%**.
+- **Single Portable Binary:** Everything compiles into one self-contained `offline.exe` with low RAM footprint and minimal background CPU/GPU usage while gaming.
+
+---
+
+## iOS Support *(Under Development)*
+
+The **iPhone / iPad (iOS)** tab is included as an early preview and is currently **under development** (not yet tested on physical iPhone hardware).
+
+- **Already Built in Code:**
+  - Apple USB service (`usbmuxd`) device detection & live device list
+  - Device info reader (`lockdownd`) with iPhone/iPad marketing model mapping, iOS version, build & CPU architecture
+  - Touch & swipe action bridge scaffold for future keymapping
+- **Coming Next:**
+  - Physical iPhone hardware testing & calibration
+  - Low-latency AirPlay / USB screen mirror receiver
+  - Full mouse & keyboard keymapping parity with Android
+
+> Have an iPhone and want to help test? Join our Discord: **https://discord.gg/EQp2N3nRam**
+
+---
+
 ## Building from Source (Windows)
 
 ```powershell
