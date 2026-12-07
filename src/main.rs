@@ -11,9 +11,9 @@ mod overlay;
 
 use adb::{
     apply_scrcpy_icon, boost_android_game, capture_screenshot, check_latest_release, collect_info,
-    connect_wifi, devices, disconnect_wifi, find_scrcpy_client_rect, install_apk, launch_scrcpy,
-    list_video_encoders, make_window_translucent, mdns_scan, open_url, pair_wifi,
-    push_file_to_phone, reset_display_size, send_keyevent, set_animation_boost,
+    connect_wifi, devices, disconnect_wifi, find_scrcpy_client_rect, focus_scrcpy_window,
+    install_apk, launch_scrcpy, list_video_encoders, make_window_translucent, mdns_scan, open_url,
+    pair_wifi, push_file_to_phone, reset_display_size, send_keyevent, set_animation_boost,
     set_display_aspect_16_9, start_recording, stop_recording, usb_to_wifi, AdbDevice, DeviceInfo,
 };
 use eframe::egui;
@@ -686,6 +686,8 @@ impl OfflineApp {
         }
         if close_editor {
             self.show_live_editor = false;
+            self.editor_alpha_applied = false;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
     }
 }
@@ -1418,6 +1420,9 @@ impl eframe::App for OfflineApp {
                                 if ui.button("Edit on live game").clicked() {
                                     self.show_live_editor = !self.show_live_editor;
                                     self.editor_alpha_applied = false;
+                                    if self.show_live_editor {
+                                        let _ = focus_scrcpy_window("Offline");
+                                    }
                                 }
                                 if ui.button("Export .json").clicked() {
                                     if let Some(path) = rfd::FileDialog::new()
