@@ -804,7 +804,7 @@ impl eframe::App for OfflineApp {
                 changed |= ui.checkbox(&mut self.cfg.audio, "Route game audio to PC").changed();
                 changed |= ui.checkbox(&mut self.cfg.no_mipmaps, "Low-GPU Mode").changed();
                 changed |= ui.checkbox(&mut self.cfg.low_latency_codec, "Ultra Low-Latency Encoding").changed();
-                changed |= ui.checkbox(&mut self.cfg.no_control, "Direct Gaming Mirror (Lowest Overhead)").changed();
+                changed |= ui.checkbox(&mut self.cfg.no_control, "Read-Only Mirror (Disables direct mouse clicks)").changed();
                 changed |= ui.checkbox(&mut self.cfg.fullscreen, "Launch in Fullscreen (Alt+F)").changed();
                 ui.horizontal(|ui| {
                     ui.label("24\" 16:9 Fit:");
