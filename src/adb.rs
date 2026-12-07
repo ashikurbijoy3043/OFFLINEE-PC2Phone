@@ -31,6 +31,7 @@ pub struct DeviceInfo {
     pub chipset: String,
     pub ram: String,
     pub battery: String,
+    pub temp_c: String,
     pub refresh_hz: String,
     pub width: u16,
     pub height: u16,
@@ -125,6 +126,7 @@ pub fn collect_info(serial: &str) -> DeviceInfo {
         "echo PLAT=$(getprop ro.board.platform);",
         "echo MEM=$(awk '/MemTotal/{printf \"%d\", $2/1048576}' /proc/meminfo 2>/dev/null);",
         "echo BAT=$(dumpsys battery 2>/dev/null | awk '/level:/{print $2; exit}');",
+        "echo TEMP=$(dumpsys battery 2>/dev/null | awk '/temperature:/{printf \"%.1f\", $2/10; exit}');",
         "echo HZ=$(dumpsys display 2>/dev/null | grep -oE 'renderFrameRate [0-9]+' | head -n1 | awk '{print $2}');",
         "echo WM=$(wm size 2>/dev/null | tail -n1);",
         "echo CODECS=$(dumpsys media.player 2>/dev/null | grep -oiE 'video/(avc|hevc)' | sort -u | tr '\\n' ' ')"
@@ -169,6 +171,10 @@ pub fn collect_info(serial: &str) -> DeviceInfo {
         let b = get("BAT");
         if b.is_empty() { "—".into() } else { format!("{b}%") }
     };
+    let temp_c = {
+        let t = get("TEMP");
+        if t.is_empty() { String::new() } else { format!("{t}°C") }
+    };
     let refresh_hz = {
         let h = get("HZ");
         if h.is_empty() { "60 Hz".into() } else { format!("{h} Hz") }
@@ -201,6 +207,7 @@ pub fn collect_info(serial: &str) -> DeviceInfo {
         chipset,
         ram,
         battery,
+        temp_c,
         refresh_hz,
         width,
         height,
@@ -414,6 +421,32 @@ pub fn reset_display_size(serial: &str) {
     std::thread::spawn(move || {
         let _ = run_adb(&["-s", &s, "shell", "wm size reset"]);
     });
+}
+
+pub fn capture_screenshot(serial: &str) -> String {
+    let pics = std::env::var("USERPROFILE")
+        .map(|u| PathBuf::from(u).join("Pictures").join("Offline"))
+        .unwrap_or_else(|_| PathBuf::from("."));
+    let _ = std::fs::create_dir_all(&pics);
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let dest = pics.join(format!("shot_{ts}.png"));
+    let out = Command::new(find_adb())
+        .args(["-s", serial, "exec-out", "screencap", "-p"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output();
+    match out {
+        Ok(o) if o.status.success() && o.stdout.len() > 128 => {
+            if std::fs::write(&dest, &o.stdout).is_ok() {
+                format!("Saved {}", dest.file_name().unwrap_or_default().to_string_lossy())
+            } else {
+                "Screenshot write failed".into()
+            }
+        }
+        _ => "Screenshot failed".into(),
+    }
 }
 
 pub fn list_video_encoders(serial: &str) -> Vec<String> {

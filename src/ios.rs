@@ -18,6 +18,7 @@ pub struct IosDeviceInfo {
     pub cpu_arch: String,
     pub hardware_model: String,
     pub device_class: String,
+    pub battery_level: Option<u8>,
     pub paired_hint: String,
 }
 
@@ -191,7 +192,28 @@ pub fn query_lockdownd_info(device_id: u32) -> Result<IosDeviceInfo, String> {
         .write_all(&build_lockdown_packet(req))
         .map_err(|e| e.to_string())?;
     let resp = read_lockdown_packet(&mut stream).map_err(|e| e.to_string())?;
-    Ok(parse_lockdownd_getvalue(&resp))
+    let mut info = parse_lockdownd_getvalue(&resp);
+    // Optional battery domain query on same lockdownd session
+    let bat_req = concat!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n",
+        "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n",
+        "<plist version=\"1.0\"><dict>\n",
+        "<key>Domain</key><string>com.apple.mobile.battery</string>\n",
+        "<key>Key</key><string>BatteryCurrentCapacity</string>\n",
+        "<key>Label</key><string>Offline</string>\n",
+        "<key>Request</key><string>GetValue</string>\n",
+        "</dict></plist>\n"
+    );
+    if stream.write_all(&build_lockdown_packet(bat_req)).is_ok() {
+        if let Ok(bat_resp) = read_lockdown_packet(&mut stream) {
+            if let Some(v) = extract_plist_int(&bat_resp, "Value") {
+                if (0..=100).contains(&v) {
+                    info.battery_level = Some(v as u8);
+                }
+            }
+        }
+    }
+    Ok(info)
 }
 
 /// Parses a `lockdownd` `GetValue` XML plist response into `IosDeviceInfo`.
@@ -218,6 +240,7 @@ pub fn parse_lockdownd_getvalue(xml: &str) -> IosDeviceInfo {
         cpu_arch,
         hardware_model,
         device_class,
+        battery_level: None,
         paired_hint,
     }
 }
@@ -309,6 +332,36 @@ pub fn build_wda_swipe_json(x1: i32, y1: i32, x2: i32, y2: i32, duration_ms: u32
     format!(
         r#"{{"actions":[{{"type":"pointer","id":"finger2","parameters":{{"pointerType":"touch"}},"actions":[{{"type":"pointerMove","duration":0,"x":{x1},"y":{y1}}},{{"type":"pointerDown","button":0}},{{"type":"pointerMove","duration":{duration_ms},"x":{x2},"y":{y2}}},{{"type":"pointerUp","button":0}}]}}]}}"#
     )
+}
+
+/// Creates a WebDriverAgent session over USB tunnel (`:8100`) for live iOS touch injection.
+#[allow(dead_code)]
+pub fn create_wda_session(device_id: u32) -> Result<String, String> {
+    let mut stream = connect_device_port(device_id, WDA_PORT)?;
+    let body = r#"{"capabilities":{}}"#;
+    let req = format!(
+        "POST /session HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        body.len(),
+        body
+    );
+    stream.write_all(req.as_bytes()).map_err(|e| e.to_string())?;
+    let mut buf = [0u8; 2048];
+    let n = stream.read(&mut buf).map_err(|e| e.to_string())?;
+    let txt = String::from_utf8_lossy(&buf[..n]);
+    extract_json_str(&txt, "sessionId").ok_or_else(|| "No sessionId returned by WDA".into())
+}
+
+/// Sends a single W3C touch tap to an active iOS WDA session over USB.
+#[allow(dead_code)]
+pub fn send_wda_tap(device_id: u32, session_id: &str, x: i32, y: i32) -> Result<(), String> {
+    let mut stream = connect_device_port(device_id, WDA_PORT)?;
+    let body = build_wda_tap_json(x, y);
+    let req = format!(
+        "POST /session/{session_id}/actions HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        body.len(),
+        body
+    );
+    stream.write_all(req.as_bytes()).map_err(|e| e.to_string())
 }
 
 fn extract_json_str(json: &str, key: &str) -> Option<String> {

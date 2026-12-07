@@ -10,10 +10,10 @@ mod logger;
 mod overlay;
 
 use adb::{
-    apply_scrcpy_icon, boost_android_game, collect_info, connect_wifi, devices, disconnect_wifi,
-    find_scrcpy_client_rect, launch_scrcpy, list_video_encoders, mdns_scan, pair_wifi,
-    reset_display_size, send_keyevent, set_animation_boost, set_display_aspect_16_9, usb_to_wifi,
-    AdbDevice, DeviceInfo,
+    apply_scrcpy_icon, boost_android_game, capture_screenshot, collect_info, connect_wifi,
+    devices, disconnect_wifi, find_scrcpy_client_rect, launch_scrcpy, list_video_encoders,
+    mdns_scan, pair_wifi, reset_display_size, send_keyevent, set_animation_boost,
+    set_display_aspect_16_9, usb_to_wifi, AdbDevice, DeviceInfo,
 };
 use eframe::egui;
 use hooks::HookController;
@@ -36,8 +36,9 @@ const CARD_HOVER: egui::Color32 = egui::Color32::from_rgb(26, 32, 42);// #1a202a
 const BORDER: egui::Color32 = egui::Color32::from_rgb(35, 42, 53);    // #232a35
 const YELLOW: egui::Color32 = egui::Color32::from_rgb(255, 212, 0);   // #ffd400
 const GREEN: egui::Color32 = egui::Color32::from_rgb(61, 220, 132);   // #3ddc84
-const TEXT: egui::Color32 = egui::Color32::from_rgb(232, 234, 237);   // #e8eaed
-const MUTED: egui::Color32 = egui::Color32::from_rgb(139, 149, 163);  // #8b95a3
+const CYAN: egui::Color32 = egui::Color32::from_rgb(56, 189, 248);    // #38bdf8
+const TEXT: egui::Color32 = egui::Color32::from_rgb(240, 243, 248);   // #f0f3f8
+const MUTED: egui::Color32 = egui::Color32::from_rgb(156, 168, 184);  // #9ca8b8
 const BLUE_TAB: egui::Color32 = egui::Color32::from_rgb(28, 43, 69);  // #1c2b45
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -1006,7 +1007,8 @@ impl eframe::App for OfflineApp {
                                                     sc[0].label(egui::RichText::new("NAME & CLASS").size(9.5).color(MUTED));
                                                     sc[0].label(egui::RichText::new(format!("{} · {}", dinfo.device_name, dinfo.device_class)).size(11.5));
                                                     sc[1].label(egui::RichText::new("iOS VERSION").size(9.5).color(MUTED));
-                                                    sc[1].label(egui::RichText::new(format!("iOS {} ({})", dinfo.ios_version, dinfo.build_version)).strong().size(11.5));
+                                                    let bat_s = dinfo.battery_level.map(|b| format!(" · {b}%")).unwrap_or_default();
+                                                    sc[1].label(egui::RichText::new(format!("iOS {} ({}){bat_s}", dinfo.ios_version, dinfo.build_version)).strong().size(11.5).color(CYAN));
                                                     sc[1].add_space(3.0);
                                                     sc[1].label(egui::RichText::new("CPU & HARDWARE").size(9.5).color(MUTED));
                                                     sc[1].label(egui::RichText::new(format!("{} · {} · {}", dinfo.cpu_arch, dinfo.hardware_model, dinfo.paired_hint)).size(11.0));
@@ -1075,13 +1077,14 @@ impl eframe::App for OfflineApp {
                                         sc[0].label(egui::RichText::new(&title).strong());
                                         sc[0].add_space(4.0);
                                         sc[0].label(egui::RichText::new("DISPLAY & REFRESH").size(10.0).color(MUTED));
-                                        sc[0].label(egui::RichText::new(format!("{} x {} px · {}", info.width, info.height, info.refresh_hz)).strong());
+                                        sc[0].label(egui::RichText::new(format!("{} x {} px · {}", info.width, info.height, info.refresh_hz)).strong().color(CYAN));
                                         sc[0].add_space(4.0);
                                         sc[0].label(egui::RichText::new("CHIPSET & RAM").size(10.0).color(MUTED));
-                                        sc[0].label(egui::RichText::new(format!("{} · {}", info.chipset, info.ram)).strong());
-                                        sc[1].label(egui::RichText::new("ANDROID & BATTERY").size(10.0).color(MUTED));
+                                        sc[0].label(egui::RichText::new(format!("{} · {}", info.chipset, info.ram)).strong().color(TEXT));
+                                        sc[1].label(egui::RichText::new("ANDROID · BATTERY · TEMP").size(10.0).color(MUTED));
                                         let sdk_s = if info.sdk.is_empty() { String::new() } else { format!(" (SDK {})", info.sdk) };
-                                        sc[1].label(egui::RichText::new(format!("Android {}{} · {}", info.android, sdk_s, info.battery)).strong());
+                                        let temp_s = if info.temp_c.is_empty() { String::new() } else { format!(" · {}", info.temp_c) };
+                                        sc[1].label(egui::RichText::new(format!("Android {}{} · {}{}", info.android, sdk_s, info.battery, temp_s)).strong().color(GREEN));
                                         sc[1].add_space(4.0);
                                         sc[1].label(egui::RichText::new("VIDEO CODEC & LINK").size(10.0).color(MUTED));
                                         sc[1].label(egui::RichText::new(format!("{} · {}", info.codecs, info.usb)).strong());
@@ -1157,6 +1160,14 @@ impl eframe::App for OfflineApp {
                                     if ui.button("Vol -").clicked() { send_keyevent(&s, 25); }
                                     if ui.button("Vol +").clicked() { send_keyevent(&s, 24); }
                                     if ui.button("Wake").clicked() { send_keyevent(&s, 224); }
+                                    if ui.button("Shot").clicked() {
+                                        let ser_c = s.clone();
+                                        let out = self.async_boost.clone();
+                                        self.status_msg = "Capturing screenshot...".into();
+                                        std::thread::spawn(move || {
+                                            *out.lock().unwrap() = Some(capture_screenshot(&ser_c));
+                                        });
+                                    }
                                     let boost_btn = egui::Button::new(egui::RichText::new("⚡ Boost").strong().color(BG)).fill(GREEN);
                                     if ui.add(boost_btn).clicked() {
                                         let ser_c = s.clone();
@@ -1316,11 +1327,20 @@ impl eframe::App for OfflineApp {
                         ui.add_space(10.0);
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let running = self.scrcpy_proc.is_some();
-                            let btn_txt = if running { "Started — window opened" } else { "  Start Playing  " };
-                            let btn = egui::Button::new(egui::RichText::new(btn_txt).strong().size(14.0).color(BG))
-                                .fill(if self.selected_serial.is_some() && !running { YELLOW } else { BORDER })
+                            let can_start = self.selected_serial.is_some() && !running;
+                            let btn_txt = if running { "● Session Running" } else { "  Start Playing  " };
+                            let (txt_col, fill_col, stroke_col) = if can_start {
+                                (BG, YELLOW, YELLOW)
+                            } else if running {
+                                (GREEN, CARD_HOVER, GREEN)
+                            } else {
+                                (MUTED, CARD_HOVER, BORDER)
+                            };
+                            let btn = egui::Button::new(egui::RichText::new(btn_txt).strong().size(14.0).color(txt_col))
+                                .fill(fill_col)
+                                .stroke(egui::Stroke::new(1.2_f32, stroke_col))
                                 .rounding(8.0);
-                            if ui.add_enabled(self.selected_serial.is_some() && !running, btn).clicked() {
+                            if ui.add_enabled(can_start, btn).clicked() {
                                 if let Some(ref ser) = self.selected_serial {
                                     if !self.phone_only && self.cfg.monitor_16_9 != "off" {
                                         set_display_aspect_16_9(ser, &self.cfg.monitor_16_9);
