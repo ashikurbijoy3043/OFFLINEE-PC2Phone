@@ -1,4 +1,4 @@
-# OFFLINEE
+# OFFLINEE — PC2Phone Keymapper
 
 **Native Windows PC-to-Phone USB & Wi-Fi Gaming Controller** — built in Rust for ultra-low latency, smooth FPS, and emulator-style mouse & keyboard control on your real Android device (no heavy emulator required).
 
@@ -8,7 +8,7 @@
 
 ## Download & Run (No Setup Needed)
 
-1. Go to [**Releases**](https://github.com/ashikurbijoy3043/OFFLINEE/releases) and download **`offline.exe`**.
+1. Go to [**Releases**](https://github.com/ashikurbijoy3043/OFFLINEE-PC2Phone/releases) and download **`offline.exe`**.
 2. Run **`offline.exe`** directly — all required runtime components are embedded inside the single executable.
 3. Enable **USB Debugging** on your Android phone/tablet and connect via USB (or pair over Wi-Fi).
 4. Click **Start Playing**, focus the game window, and press **`F1`** to lock your mouse and play.
