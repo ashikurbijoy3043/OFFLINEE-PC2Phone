@@ -158,22 +158,34 @@ fn save_settings(s: &AppSettings) {
 }
 
 fn apply_theme(ctx: &egui::Context) {
-    let mut style = (*ctx.style()).clone();
-    style.visuals = egui::Visuals::dark();
+    ctx.options_mut(|o| o.theme_preference = egui::ThemePreference::Dark);
+    let mut style = egui::Style {
+        visuals: egui::Visuals::dark(),
+        ..Default::default()
+    };
+    style.visuals.dark_mode = true;
     style.visuals.panel_fill = BG;
     style.visuals.window_fill = CARD;
     style.visuals.extreme_bg_color = egui::Color32::from_rgb(40, 48, 62);
     style.visuals.slider_trailing_fill = true;
     style.visuals.widgets.noninteractive.bg_fill = CARD;
+    style.visuals.widgets.noninteractive.weak_bg_fill = CARD;
     style.visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0_f32, BORDER);
     style.visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0_f32, TEXT);
     style.visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(36, 44, 56);
+    style.visuals.widgets.inactive.weak_bg_fill = egui::Color32::from_rgb(36, 44, 56);
     style.visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0_f32, BORDER);
     style.visuals.widgets.inactive.fg_stroke = egui::Stroke::new(1.0_f32, TEXT);
     style.visuals.widgets.hovered.bg_fill = BLUE_TAB;
+    style.visuals.widgets.hovered.weak_bg_fill = BLUE_TAB;
     style.visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, YELLOW);
+    style.visuals.widgets.hovered.fg_stroke = egui::Stroke::new(1.0_f32, TEXT);
     style.visuals.widgets.active.bg_fill = BLUE_TAB;
+    style.visuals.widgets.active.weak_bg_fill = BLUE_TAB;
     style.visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0_f32, YELLOW);
+    style.visuals.widgets.active.fg_stroke = egui::Stroke::new(1.0_f32, TEXT);
+    style.visuals.widgets.open.bg_fill = CARD_HOVER;
+    style.visuals.widgets.open.weak_bg_fill = CARD_HOVER;
     style.visuals.selection.bg_fill = YELLOW;
     style.visuals.selection.stroke = egui::Stroke::new(1.0_f32, BG);
     style.spacing.slider_width = 155.0;
@@ -765,6 +777,9 @@ impl OfflineApp {
 
 impl eframe::App for OfflineApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if !ctx.style().visuals.dark_mode {
+            apply_theme(ctx);
+        }
         self.poll_devices();
         if tray::take_restore_request() {
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
